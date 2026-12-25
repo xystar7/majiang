@@ -1,0 +1,12 @@
+{
+  "name": "guobiao-mahjong",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "国标麻将网页小游戏（零依赖原生 ES Module）",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/",
+    "build:single": "node tools/build-single-file.mjs"
+  }
+}

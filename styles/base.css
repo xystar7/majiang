@@ -1,0 +1,223 @@
+/* 全局：米白底、墨绿强调、朱红点缀；细边框、柔和阴影、大圆角。
+   舞台固定 1280×800，随窗口等比缩放，页面不出滚动条。 */
+:root {
+  --paper: #F6F1E7;
+  --paper-2: #FCFAF4;
+  --paper-3: #EFE8DA;
+  --ink: #2B2D2A;
+  --ink-2: #6A6960;
+  --ink-3: #9C988C;
+  --line: #E4DCCB;
+  --line-2: #D3C9B5;
+  --green-900: #1D4538;
+  --green-800: #27584A;
+  --green-700: #2F6B58;
+  --green-600: #3C8069;
+  --green-100: #E4EDE7;
+  --vermilion: #C8372D;
+  --vermilion-700: #A92B23;
+  --vermilion-100: #F8E6E1;
+  --tile-face: #FBF8F0;
+  --radius-lg: 18px;
+  --radius: 12px;
+  --radius-s: 8px;
+  --shadow-1: 0 1px 2px rgba(58, 48, 28, 0.05), 0 6px 16px rgba(58, 48, 28, 0.06);
+  --shadow-2: 0 2px 6px rgba(58, 48, 28, 0.08), 0 20px 48px rgba(58, 48, 28, 0.16);
+  --font: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --k: 1;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+:focus-visible { outline: 2px solid var(--green-600); outline-offset: 2px; }
+
+.stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1280px;
+  height: 800px;
+  transform: translate(-50%, -50%) scale(var(--k));
+  transform-origin: center center;
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.view { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.page { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+/* 按钮 */
+.btn {
+  height: 38px;
+  padding: 0 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(58, 48, 28, 0.05);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+.btn:hover:not(:disabled) { background: #FFFFFF; border-color: var(--green-700); box-shadow: var(--shadow-1); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.btn--primary, .btn--blue { background: var(--green-800); border-color: var(--green-800); color: #FBF8F0; }
+.btn--primary:hover:not(:disabled), .btn--blue:hover:not(:disabled) { background: var(--green-900); border-color: var(--green-900); }
+.btn--danger { border-color: rgba(200, 55, 45, 0.45); color: var(--vermilion); }
+.btn--danger:hover:not(:disabled) { background: var(--vermilion-100); border-color: var(--vermilion); }
+.btn--sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.is-hint { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+
+/* 分段选择 */
+.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--paper-3); }
+.seg__btn { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.seg__btn:hover { color: var(--ink); }
+.seg__btn.is-on { background: var(--green-800); color: #FBF8F0; }
+
+/* 顶栏 */
+.topbar { position: relative; flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 20px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.topbar__title { font-size: 17px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.topbar__info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-2); }
+.topbar__spacer { flex: 1; }
+
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); white-space: nowrap; cursor: pointer; user-select: none; }
+.switch input, .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--green-700); }
+
+.menu { position: relative; }
+.menu__panel { position: absolute; top: 40px; right: 0; z-index: 20; display: flex; flex-direction: column; gap: 2px; min-width: 160px; padding: 6px; background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-2); }
+.menu__panel[hidden] { display: none; }
+.menu__item { height: 36px; padding: 0 12px; border: 0; border-radius: var(--radius-s); background: transparent; text-align: left; cursor: pointer; }
+.menu__item:hover { background: var(--paper-3); }
+
+/* 牌：外层负责尺寸与立体（preserve-3d），内层 .tile__face 负责圆角裁切与牌面。
+   .tile 上不能出现 overflow / opacity / filter，否则 3D 会被压平。 */
+.tile {
+  position: relative;
+  flex: none;
+  transform-style: preserve-3d;
+  transform: translateY(var(--lift, 0px)) rotateX(var(--tilt, 0deg));
+  transition: transform 0.14s ease-out;
+  --d: 8px;   /* 厚度 */
+  --r: 5px;   /* 圆角 */
+}
+.tile--xl { width: 44px; height: 62px; --d: 10px; --r: 6px; }
+.tile--l { width: 34px; height: 48px; --d: 8px; --r: 5px; }
+.tile--m { width: 28px; height: 39px; --d: 7px; --r: 4px; }
+.tile--s { width: 22px; height: 31px; --d: 6px; --r: 3.5px; }
+.tile--xs { width: 18px; height: 25px; --d: 4px; --r: 3px; }
+
+.tile__face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid rgba(120, 104, 72, 0.3);
+  border-radius: var(--r);
+  background: var(--tile-face);
+}
+.tile__face svg { display: block; width: 100%; height: 100%; }
+
+/* 四个侧面：各自绕一条棱转 90°，向屏幕里延伸一个厚度 */
+.tile__side { position: absolute; }
+.tile__side--top { top: 0; left: 0; width: 100%; height: var(--d); background: #FFFDF8; transform-origin: 50% 0; transform: rotateX(-90deg); }
+.tile__side--bottom { bottom: 0; left: 0; width: 100%; height: var(--d); background: #C9C1AD; transform-origin: 50% 100%; transform: rotateX(90deg); }
+.tile__side--left { top: 0; left: 0; width: var(--d); height: 100%; background: #E9E3D5; transform-origin: 0 50%; transform: rotateY(90deg); }
+.tile__side--right { top: 0; right: 0; width: var(--d); height: 100%; background: #D5CDBA; transform-origin: 100% 50%; transform: rotateY(-90deg); }
+
+/* 落在台面上的柔和投影：放在牌背后一个厚度的位置，用 box-shadow 画，不加 filter */
+.tile__shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r);
+  transform: translateY(3px) translateZ(calc(var(--d) * -1 - 1px));
+  box-shadow: 0 2px 5px rgba(6, 22, 15, 0.4), 0 6px 14px rgba(6, 22, 15, 0.22);
+  transition: transform 0.14s ease-out, box-shadow 0.14s ease-out;
+}
+
+/* 命中层：只给可点的手牌加（.tile--hit）。有命中层的牌把点击判定全部交给它，
+   牌面与侧面不再接收事件，免得仍然命中被扁平化的那半张牌。
+   命中层自身不能有 overflow / opacity / filter，否则又会被压平。 */
+.tile--hit > .tile__face,
+.tile--hit > .tile__side,
+.tile--hit > .tile__shadow { pointer-events: none; }
+
+.tile__hit {
+  position: absolute;
+  top: -10px;   /* 透视会让牌面上下溢出几像素，上下各留余量兜住，左右与牌齐平 */
+  bottom: -10px;
+  left: 0;
+  right: 0;
+  background: transparent;
+  pointer-events: auto;
+  /* 父级是 rotateX(var(--tilt))，取负值抵消；translateZ 把命中层浮到牌面之前 */
+  transform: rotateX(calc(-1 * var(--tilt, 0deg))) translateZ(2px);
+}
+
+.tile.is-selected .tile__face,
+.tile.is-hint .tile__face,
+.tile.is-last .tile__face,
+.tile.is-current .tile__face { border-color: var(--vermilion); box-shadow: 0 0 0 2px rgba(200, 55, 45, 0.38); }
+.tile.is-last { --lift: -2px; }
+.tile.is-claimed .tile__face { background: #F2ECDD; }
+.tile.is-new .tile__face::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--vermilion); }
+
+/* 弹窗 */
+.dialog-overlay { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(34, 38, 34, 0.46); }
+.dialog { display: flex; flex-direction: column; width: 560px; max-height: 720px; overflow: hidden; background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.dialog--wide { width: 860px; }
+.dialog__head { flex: none; padding: 18px 24px 10px; font-size: 18px; font-weight: 600; color: var(--ink); }
+.dialog__body { flex: 1; min-height: 0; padding: 4px 24px 16px; overflow: auto; }
+.dialog__foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px 18px; border-top: 1px solid var(--line); }
+
+/* 主界面：留白，不加装饰 */
+.home { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px; height: 100%; background: radial-gradient(90% 70% at 50% 42%, #FBF8F1 0%, var(--paper) 72%); }
+.home__title { margin: 0; font-size: 52px; font-weight: 700; letter-spacing: 12px; color: var(--green-900); }
+.home__title em { font-style: normal; color: var(--vermilion); }
+.home__nav { display: flex; flex-direction: column; gap: 12px; width: 260px; }
+.home__nav .btn { height: 48px; font-size: 16px; letter-spacing: 2px; border-radius: 12px; }
+
+/* 对局设置 */
+.setup { display: flex; align-items: center; justify-content: center; height: 100%; background: var(--paper); }
+.panel { width: 560px; padding: 28px 32px; background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.panel__title { margin: 0 0 22px; font-size: 20px; font-weight: 600; color: var(--ink); }
+.form-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; margin-bottom: 16px; }
+.form-row__label { color: var(--ink-2); }
+.seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.seat { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); }
+.seat__fixed { display: flex; align-items: center; justify-content: center; height: 36px; border: 1px solid rgba(200, 55, 45, 0.4); border-radius: 10px; background: var(--vermilion-100); color: var(--vermilion); font-size: 14px; font-weight: 600; }
+.input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: #FFFFFF; }
+.input:focus { outline: 2px solid var(--green-600); outline-offset: -1px; }
+.input--select { width: auto; height: 32px; padding: 0 8px; }
+.panel__foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+
+/* 番种明细与拆解（结算弹窗与计算器共用）；放牌的三处各给一个透视，牌才有厚度 */
+.fans { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.fan { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.fan__name { flex: none; width: 104px; font-weight: 600; color: var(--ink); }
+.fan__val { flex: none; width: 40px; font-weight: 700; color: var(--vermilion); }
+.fan__count { flex: none; width: 28px; color: var(--ink-2); }
+.fan__tiles { display: flex; flex-wrap: wrap; gap: 2px; perspective: 400px; }
+.result__label { margin: 12px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink-3); }
+.decomp { display: flex; flex-wrap: wrap; gap: 6px; }
+.decomp__set { padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper-2); }
+.decomp__set.is-open { border-style: dashed; background: transparent; }
+.decomp__label { margin-bottom: 3px; font-size: 11px; color: var(--ink-3); }
+.decomp__tiles { display: flex; gap: 2px; perspective: 400px; }
+.note { font-size: 13px; color: var(--ink-2); }
+.msg { font-size: 12px; color: var(--vermilion); }

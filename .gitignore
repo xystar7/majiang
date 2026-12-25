@@ -1,0 +1,15 @@
+# 构建中间产物
+build/
+
+# 依赖（本项目零依赖，留着以防将来用 npm 装工具）
+node_modules/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 日志
+*.log
+npm-debug.log*

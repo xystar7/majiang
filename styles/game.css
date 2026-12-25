@@ -1,0 +1,118 @@
+/* 对局桌面：1248×724 的绿色台面，0 号在下、1 号在右、2 号在上、3 号在左 */
+.page--game { background: var(--paper); }
+.table-host { flex: none; width: 1280px; height: 752px; padding: 12px 16px 16px; background: var(--paper); }
+
+.table {
+  display: grid;
+  grid-template-columns: 180px 1fr 180px;
+  grid-template-rows: 112px 1fr 136px;
+  grid-template-areas: 'top top top' 'left field right' 'bottom bottom bottom';
+  width: 1248px;
+  height: 724px;
+  border-radius: 22px;
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.014) 0 2px, transparent 2px 5px),
+    radial-gradient(120% 95% at 50% 42%, #3B7C64 0%, #2F6B55 55%, #255A47 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 0 0 9px rgba(18, 48, 37, 0.3),
+    inset 0 20px 60px rgba(0, 0, 0, 0.14),
+    0 12px 32px rgba(40, 62, 48, 0.2);
+  color: #F3EEE2;
+  /* 整张桌面共用一个俯视相机；牌的厚度与透视都从这里来 */
+  perspective: 900px;
+  perspective-origin: 50% 50%;
+}
+
+/* 从桌面到牌之间的每一层都要把 3D 上下文传下去；这些层不能有 overflow / opacity / filter */
+.zone, .zone__center, .zone__body, .zone__side, .hand, .melds, .meld, .flowers, .field, .river { transform-style: preserve-3d; }
+
+.zone { display: flex; gap: 10px; min-width: 0; min-height: 0; padding: 10px 14px; }
+.zone--top { grid-area: top; align-items: flex-start; }
+.zone--bottom { grid-area: bottom; align-items: flex-end; padding-bottom: 14px; }
+.zone--left { grid-area: left; flex-direction: column; }
+.zone--right { grid-area: right; flex-direction: column; }
+.zone__center { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 12px; min-width: 0; }
+.zone--top .zone__center { justify-content: flex-start; }
+.zone--bottom .zone__center { justify-content: flex-end; }
+.zone__side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 8px; width: 380px; }
+.zone__body { display: flex; flex: 1; align-items: flex-start; gap: 8px; min-height: 0; }
+.zone__side--col { flex: 1; align-items: flex-start; width: auto; }
+
+.badge { flex: none; width: 156px; padding: 7px 11px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius); background: rgba(16, 38, 29, 0.5); color: #F3EEE2; }
+.badge.is-turn { border-color: rgba(246, 241, 231, 0.9); background: rgba(246, 241, 231, 0.94); color: var(--ink); }
+.badge__name { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.badge__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge__wind { flex: none; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-size: 12px; font-weight: 500; }
+.badge.is-turn .badge__wind { background: var(--vermilion); color: #FBF8F0; }
+.badge__score { font-size: 12px; opacity: 0.8; white-space: nowrap; }
+
+.hand { display: flex; align-items: flex-end; gap: 2px; }
+.hand--col { flex-direction: column; gap: 0; }
+.hand--col .tile { height: 28px; }
+/* 自己的手牌立在桌沿，略微前倾 */
+.hand--human .tile { --tilt: 12deg; cursor: pointer; }
+.hand--human .tile:hover { --lift: -3px; }
+.hand--human .tile.is-selected { --lift: -6px; }
+
+.melds { display: flex; flex-wrap: wrap; gap: 8px; }
+.melds--side { flex-wrap: nowrap; gap: 5px; }
+.meld { display: flex; gap: 1px; }
+.meld--side { flex-direction: column; }
+
+.flowers { display: flex; flex-wrap: wrap; gap: 3px; }
+.zone__side .flowers { justify-content: flex-end; max-width: 200px; }
+.zone__side--col .flowers { max-width: 104px; }
+
+.field {
+  display: grid;
+  grid-template-columns: 1fr 320px 1fr;
+  grid-template-rows: 1fr 210px 1fr;
+  grid-area: field;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px;
+}
+.river { display: grid; align-content: start; gap: 3px; }
+.river--h { grid-template-columns: repeat(10, 28px); grid-auto-rows: 39px; }
+.river--v { grid-template-rows: repeat(10, 39px); grid-auto-flow: column; grid-auto-columns: 28px; }
+/* 弃牌河平放，只带一点点角度好让厚度露出来 */
+.river .tile { --tilt: 8deg; }
+.river--top { grid-column: 2; grid-row: 1; align-self: end; justify-self: center; }
+.river--bottom { grid-column: 2; grid-row: 3; align-self: start; justify-self: center; }
+.river--left { grid-column: 1; grid-row: 1 / 4; align-self: center; justify-self: end; }
+.river--right { grid-column: 3; grid-row: 1 / 4; align-self: center; justify-self: start; }
+
+.disc { display: flex; align-items: center; gap: 16px; grid-column: 2; grid-row: 2; align-self: center; justify-self: center; width: 300px; height: 190px; padding: 14px 16px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radius-lg); background: rgba(14, 34, 26, 0.58); color: #F3EEE2; }
+.disc__wind { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; width: 104px; height: 104px; border: 1px solid rgba(243, 238, 226, 0.5); border-radius: 50%; }
+.disc__wind-char { font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', 'Songti SC', serif; font-size: 42px; font-weight: 600; line-height: 1; }
+.disc__wind-label { margin-top: 4px; font-size: 12px; color: rgba(243, 238, 226, 0.65); }
+.disc__stats { display: grid; flex: 1; grid-template-columns: auto 1fr; align-content: center; gap: 6px 12px; font-size: 13px; }
+.disc__k { color: rgba(243, 238, 226, 0.6); white-space: nowrap; }
+.disc__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+.actionbar { display: flex; align-items: center; justify-content: center; min-height: 38px; }
+.actions { display: flex; align-items: center; gap: 8px; }
+.actions__text { padding: 6px 12px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px; background: rgba(14, 34, 26, 0.55); color: #F3EEE2; font-size: 13px; white-space: nowrap; }
+/* 台面上墨绿按钮会融进台面，和牌按钮改用朱红 */
+.actions .btn--primary { background: var(--vermilion); border-color: var(--vermilion); }
+.actions .btn--primary:hover:not(:disabled) { background: var(--vermilion-700); border-color: var(--vermilion-700); }
+
+/* 结算弹窗 */
+.settle { font-size: 14px; }
+.winner { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-2); }
+.winner__head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; perspective: 500px; }
+.winner__name { font-size: 16px; font-weight: 600; color: var(--ink); }
+.winner__how { font-size: 13px; color: var(--ink-2); }
+.winner__fan { margin-left: auto; font-size: 22px; font-weight: 700; color: var(--vermilion); }
+.winner__flower { font-size: 13px; color: var(--green-700); }
+.pay { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 24px; font-size: 13px; }
+.pay__row { display: flex; align-items: center; gap: 6px; }
+.pay__arrow { color: var(--ink-3); }
+.pay__amt { margin-left: auto; font-weight: 600; color: var(--ink); }
+.scores { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.score { padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper-2); text-align: center; }
+.score__rank { font-size: 12px; color: var(--ink-3); }
+.score__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-2); }
+.score__val { font-size: 20px; font-weight: 700; color: var(--green-800); }
+.score__val.is-neg { color: var(--vermilion); }

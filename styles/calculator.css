@@ -1,0 +1,52 @@
+/* 番数计算器 */
+.page--calc { background: var(--paper); }
+.calc { display: grid; flex: 1; grid-template-columns: 792px 1fr; gap: 14px; min-height: 0; padding: 14px 16px; }
+.calc__left, .calc__right { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.card { flex: none; padding: 10px 12px; background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-1); }
+.card__title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--ink-3); }
+.card__title b { font-size: 14px; font-weight: 600; color: var(--ink); }
+
+/* 放牌的容器各给一个透视；按钮这一层要把 3D 上下文传给牌 */
+.palette__row { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; perspective: 520px; }
+.palette__label { flex: none; width: 26px; font-size: 13px; color: var(--ink-2); }
+.pick { padding: 0; border: 0; border-radius: 6px; background: transparent; line-height: 0; cursor: pointer; transform-style: preserve-3d; }
+.pick:hover:not(:disabled) .tile { --lift: -3px; }
+.pick:disabled { cursor: not-allowed; }
+.pick:disabled .tile__face { opacity: 0.3; }
+
+.handarea { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 50px; perspective: 520px; }
+.handarea .tile, .winrow .tile, .meld-item .tile, .pending .tile, .flowers-area .tile { cursor: pointer; }
+.handarea .tile:hover, .winrow .tile:hover, .meld-item .tile:hover, .pending .tile:hover, .flowers-area .tile:hover { --lift: -3px; }
+.handarea .tile.is-win .tile__face, .winrow .tile.is-selected .tile__face { border-color: var(--vermilion); box-shadow: 0 0 0 2px rgba(200, 55, 45, 0.38); }
+.winrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 6px; perspective: 400px; }
+.winrow__label { margin-right: 4px; font-size: 12px; color: var(--ink-3); }
+
+.meld-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.meld-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.meld-item, .pending { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper); perspective: 420px; }
+.pending { border-style: dashed; border-color: var(--vermilion); }
+.meld-item__label { font-size: 12px; color: var(--ink-3); }
+.flowers-area { display: flex; align-items: center; gap: 4px; min-height: 34px; perspective: 420px; }
+
+.ctx { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 10px 12px; font-size: 13px; }
+.ctx__label { color: var(--ink-2); }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+.result { flex: 1; min-height: 0; overflow: auto; }
+.result__total { display: flex; align-items: baseline; gap: 6px; margin-bottom: 10px; }
+.result__num { font-size: 40px; font-weight: 700; line-height: 1; color: var(--vermilion); }
+.result__flower { font-size: 13px; color: var(--green-700); }
+.result__warn { padding: 1px 8px; border: 1px solid var(--vermilion); border-radius: 999px; font-size: 12px; color: var(--vermilion); }
+.result__invalid { padding: 12px 14px; border: 1px solid rgba(200, 55, 45, 0.3); border-radius: var(--radius); background: var(--vermilion-100); }
+.result__reason { font-weight: 600; color: var(--vermilion-700); }
+.result__shanten { margin-top: 4px; color: var(--ink-2); }
+.alt { padding: 8px 0; border-top: 1px solid var(--line); }
+.alt__head { font-size: 13px; font-weight: 600; color: var(--ink); }
+.alt__fans { margin: 2px 0 6px; font-size: 12px; color: var(--ink-2); }
+
+.catalog { width: 100%; border-collapse: collapse; font-size: 13px; }
+.catalog th, .catalog td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.catalog th { position: sticky; top: 0; background: var(--paper-2); color: var(--ink-3); font-weight: 600; }
+.catalog td:nth-child(1) { width: 120px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.catalog td:nth-child(2) { width: 48px; font-weight: 700; color: var(--vermilion); }
