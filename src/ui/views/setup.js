@@ -1,12 +1,28 @@
-// 对局设置：座位名、起和番、每场局数、自动理牌。
+// 对局设置：座位名、起和番、每场局数、人机思考、自动理牌。
 import { h, segmented } from '../components/dom.js';
 
 const DEFAULT_NAMES = ['你', '电脑一', '电脑二', '电脑三'];
+// 人机思考：0 ~ 10 秒，步进 0.5，默认 3 秒；留空、乱填或超范围都按默认处理
+const AI_DELAY_DEFAULT = 3;
+const AI_DELAY_MIN = 0;
+const AI_DELAY_MAX = 10;
+
+// 把输入框里的文字换成秒数；不合法（空、非数字、超范围）一律回退到默认 3 秒
+function readAiSeconds(text) {
+  const raw = String(text == null ? '' : text).trim();
+  if (raw === '') return AI_DELAY_DEFAULT;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < AI_DELAY_MIN || seconds > AI_DELAY_MAX) return AI_DELAY_DEFAULT;
+  return seconds;
+}
 
 export function mountSetup(root, params, app) {
   const last = params.settings || {};
   let minFan = last.minFan ?? 8;
   let hands = last.hands ?? 1;
+  const aiSeconds = Number.isFinite(Number(last.aiDelayMs)) && last.aiDelayMs != null
+    ? Math.min(AI_DELAY_MAX, Math.max(AI_DELAY_MIN, Number(last.aiDelayMs) / 1000))
+    : AI_DELAY_DEFAULT;
 
   const inputs = [1, 2, 3].map((seat) => h('input', {
     class: 'input',
@@ -30,13 +46,24 @@ export function mountSetup(root, params, app) {
   }
   drawChoices();
 
+  const aiInput = h('input', {
+    class: 'input input--num',
+    type: 'number',
+    min: String(AI_DELAY_MIN),
+    max: String(AI_DELAY_MAX),
+    step: '0.5',
+    value: String(aiSeconds),
+    'aria-label': '人机思考秒数'
+  });
+
   const sortInput = h('input', { type: 'checkbox' });
   sortInput.checked = app.prefs.autoSort;
   sortInput.addEventListener('change', () => { app.prefs.autoSort = sortInput.checked; });
 
   function start() {
     const names = ['你', ...inputs.map((input, i) => input.value.trim() || DEFAULT_NAMES[i + 1])];
-    app.navigate('game', { mode: 'match', settings: { names, minFan, hands } });
+    const aiDelayMs = Math.round(readAiSeconds(aiInput.value) * 1000);
+    app.navigate('game', { mode: 'match', settings: { names, minFan, hands, aiDelayMs } });
   }
 
   root.append(h('div', { class: 'setup' },
@@ -49,6 +76,9 @@ export function mountSetup(root, params, app) {
           inputs.map((input, i) => h('div', { class: 'seat' }, h('span', { text: `${i + 1} 号（电脑）` }), input)))),
       h('div', { class: 'form-row' }, h('div', { class: 'form-row__label', text: '起和番' }), fanBox),
       h('div', { class: 'form-row' }, h('div', { class: 'form-row__label', text: '每场局数' }), handBox),
+      h('div', { class: 'form-row' },
+        h('div', { class: 'form-row__label', text: '人机思考' }),
+        h('div', { class: 'form-row__field' }, aiInput, h('span', { class: 'form-row__unit', text: '秒（0 ~ 10，0 为电脑立刻行动）' }))),
       h('div', { class: 'form-row' },
         h('div', { class: 'form-row__label', text: '自动理牌' }),
         h('label', { class: 'switch' }, sortInput, h('span', { text: '新摸的牌按牌种插入排序位置' }))),

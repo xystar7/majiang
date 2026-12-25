@@ -112,7 +112,9 @@ button, input, select { font: inherit; color: inherit; }
   position: relative;
   flex: none;
   transform-style: preserve-3d;
-  transform: translateY(var(--lift, 0px)) rotateX(var(--tilt, 0deg));
+  /* --tilt 绕屏幕横轴前倾；--lean 绕竖轴侧倾；--spin 在牌面内转角。三者默认都是 0，
+     左右两家用 --spin 让整张牌躺平、--lean 让厚度朝桌心露出来，不靠压扁尺寸。 */
+  transform: translateY(var(--lift, 0px)) rotateX(var(--tilt, 0deg)) rotateY(var(--lean, 0deg)) rotateZ(var(--spin, 0deg));
   transition: transform 0.14s ease-out;
   --d: 8px;   /* 厚度 */
   --r: 5px;   /* 圆角 */
@@ -204,6 +206,9 @@ button, input, select { font: inherit; color: inherit; }
 .input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: #FFFFFF; }
 .input:focus { outline: 2px solid var(--green-600); outline-offset: -1px; }
 .input--select { width: auto; height: 32px; padding: 0 8px; }
+.input--num { width: 96px; }
+.form-row__field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.form-row__unit { font-size: 13px; color: var(--ink-3); }
 .panel__foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 
 /* 番种明细与拆解（结算弹窗与计算器共用）；放牌的三处各给一个透视，牌才有厚度 */

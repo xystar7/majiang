@@ -41,15 +41,22 @@ function zoneEl(view, seat, o) {
     h('div', { class: 'badge__score', text: o.totals ? `本局 ${signed(sv.score)}　累计 ${signed(o.totals[seat])}` : `本局 ${signed(sv.score)}` }));
   const hand = handEl(sv, o);
   if (SIDE_SEATS.has(seat)) {
-    // 左右两家：手牌竖排靠向桌心，副露与花牌在外侧
+    // 左右两家：手牌竖排贴着各自的桌沿（外侧），副露与花牌靠里侧
     const stack = h('div', { class: 'zone__side zone__side--col' }, meldsEl(sv, o), flowersEl(sv));
-    const body = h('div', { class: 'zone__body' }, seat === 1 ? hand : stack, seat === 1 ? stack : hand);
-    return h('div', { class: `zone zone--${seat === 1 ? 'right' : 'left'}` }, badge, body);
+    const left = seat === 3;
+    const body = h('div', { class: 'zone__body' }, left ? hand : stack, left ? stack : hand);
+    return h('div', { class: `zone zone--${left ? 'left' : 'right'}` }, badge, body);
   }
+  if (seat === 2) {
+    // 上家：手牌贴着最上沿居中，名牌在手牌下方居中，副露与花牌在右侧
+    return h('div', { class: 'zone zone--top' }, badge, hand,
+      h('div', { class: 'zone__side' }, meldsEl(sv, o), flowersEl(sv)));
+  }
+  // 自己：名牌在左下角，动作栏与手牌居中贴着最下沿，副露与花牌在右侧
   const center = h('div', { class: 'zone__center' },
-    seat === 0 && o.actionBar ? h('div', { class: 'actionbar' }, o.actionBar) : null,
+    o.actionBar ? h('div', { class: 'actionbar' }, o.actionBar) : null,
     hand);
-  return h('div', { class: `zone zone--${seat === 0 ? 'bottom' : 'top'}` }, badge, center,
+  return h('div', { class: 'zone zone--bottom' }, badge, center,
     h('div', { class: 'zone__side' }, meldsEl(sv, o), flowersEl(sv)));
 }
 
@@ -64,7 +71,8 @@ function handEl(sv, o) {
   }
   const side = SIDE_SEATS.has(seat);
   const human = visible && seat === o.humanSeat;
-  const size = seat === 0 ? 'xl' : seat === 2 ? (visible ? 'l' : 'm') : 's';
+  // 左右两家用 m 号牌整张躺平（.hand--col 里转 90°），牌面与厚度都看得全
+  const size = seat === 0 ? 'xl' : seat === 2 ? (visible ? 'l' : 'm') : 'm';
   const el = h('div', { class: `hand${side ? ' hand--col' : ''}${human ? ' hand--human' : ''}` });
   const hints = new Set(o.hintIds);
   const mark = o.current && MARK_EVENTS.has(o.current.type) ? o.current.tileId : null;

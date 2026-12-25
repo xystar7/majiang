@@ -8,8 +8,19 @@ import { tileEl, addHitLayer } from '../components/tile.js';
 import { openDialog } from '../components/dialog.js';
 import { renderDecomposition, fanRows } from '../components/decomposition.js';
 
-// 电脑（人机）每步行动前固定思考 3 秒；玩家操作不受影响
+// 电脑（人机）每步行动前的默认思考时长：3 秒；玩家操作不受影响
 const AI_DELAY = 3000;
+const AI_DELAY_MAX = 10000;
+
+// 从对局设置里取人机思考时长（毫秒）。接管复盘时没有设置，或设置值不合法（非数字、
+// 负数、超过 10 秒）都回退到默认 3000 毫秒，牌局不会因此卡住或崩掉。
+function resolveAiDelay(settings) {
+  const raw = settings ? settings.aiDelayMs : null;
+  if (raw == null || raw === '') return AI_DELAY;
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms < 0 || ms > AI_DELAY_MAX) return AI_DELAY;
+  return Math.round(ms);
+}
 const GANG_LABEL = { ming: '明杠', an: '暗杠', bu: '补杠' };
 
 const tileName = (id) => KIND_META[kindOfId(id)].name;
@@ -26,6 +37,8 @@ function scoreTable(rows, ranked) {
 export function mountGame(root, params, app) {
   const takeover = params.mode === 'takeover';
   const settings = takeover ? null : params.settings;
+  // 人机思考时长：设置页可调，接管模式下回退到默认 3 秒
+  const aiDelayMs = resolveAiDelay(settings);
   const humanSeat = takeover
     ? Math.max(0, params.log.options.seats.findIndex((seat) => seat.isHuman))
     : 0;
@@ -247,7 +260,7 @@ export function mountGame(root, params, app) {
       if (state.disposed || state.halted) return;
       if (state.dialog || actorSeat() !== seat) { advance(); return; }
       aiAct(seat);
-    }, AI_DELAY);
+    }, aiDelayMs);
   }
 
   function aiAct(seat) {
