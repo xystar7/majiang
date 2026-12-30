@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_NAME = '国标麻将-单文件版.html';
 const OUT = path.join(ROOT, OUT_NAME);
-const CSS_FILES = ['styles/base.css', 'styles/game.css', 'styles/calculator.css', 'styles/replay.css'];
+const CSS_FILES = ['styles/base.css', 'styles/game.css', 'styles/calculator.css', 'styles/replay.css', 'styles/lan.css'];
 const ESBUILD = 'esbuild@0.25.10';
 
 function run(cmdLine) {

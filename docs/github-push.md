@@ -200,3 +200,30 @@ git push --force-with-lease
 
 仓库是公开的话，任何人都能看到源码、能 clone 下来运行。这是好事，
 但如果你不想公开，方式 A 里选 **Private** 即可。
+
+---
+
+## 八、一键推送脚本（推荐日常使用）
+
+仓库里已经放好 `tools/push.ps1`，把「跑测试 → 重新生成单文件版 → 提交 → 推送」串成一步：
+
+```powershell
+cd C:\Users\xy0\Documents\MiniMax\小游戏网页
+.\tools\push.ps1
+```
+
+常用参数：
+
+```powershell
+.\tools\push.ps1 -Message "修正XX"   # 自带提交说明
+.\tools\push.ps1 -SkipTests          # 跳过测试（不推荐）
+.\tools\push.ps1 -SkipBuild          # 跳过单文件版重建
+.\tools\push.ps1 -DryRun             # 只看会提交什么，不真的提交/推送
+```
+
+首次运行若提示无法执行脚本，先放开本机策略：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\push.ps1
+```
+

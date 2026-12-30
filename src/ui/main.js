@@ -7,6 +7,8 @@ import { mountGame } from './views/game.js';
 import { mountCalculator } from './views/calculator.js';
 import { mountReplayList } from './views/replay-list.js';
 import { mountReplayPlayer } from './views/replay-player.js';
+import { mountLanHome } from './views/lan-home.js';
+import { mountLanGame } from './views/lan-game.js';
 
 const STAGE_W = 1280;
 const STAGE_H = 800;
@@ -19,13 +21,15 @@ const VIEWS = {
   game: mountGame,
   calculator: mountCalculator,
   'replay-list': mountReplayList,
-  'replay-player': mountReplayPlayer
+  'replay-player': mountReplayPlayer,
+  'lan-home': mountLanHome,
+  'lan-game': mountLanGame
 };
 
 let current = null;
 
 const app = {
-  prefs: { autoSort: true },
+  prefs: { autoSort: true, enableBlessings: false },
   store: createReplayStore(),
   // 切换视图：先让旧视图拆掉定时器与监听，再挂新视图
   navigate(name, params = {}) {

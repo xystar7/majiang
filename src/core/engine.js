@@ -7,7 +7,7 @@ const asc = (a, b) => a - b;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const cloneMeld = (m) => ({ type: m.type, mode: m.mode, tiles: m.tiles.slice(), fromSeat: m.fromSeat, claimedId: m.claimedId });
 const cloneAction = (a) => { const o = { type: a.type }; if (a.tileId !== undefined) o.tileId = a.tileId; if (a.tiles !== undefined) o.tiles = a.tiles.slice(); if (a.mode !== undefined) o.mode = a.mode; return o; };
-const cloneOptions = (o) => ({ seed: o.seed, dealer: o.dealer, roundWind: o.roundWind, minFan: o.minFan, seats: o.seats.map((s) => ({ name: s.name, isHuman: s.isHuman })) });
+const cloneOptions = (o) => ({ seed: o.seed, dealer: o.dealer, roundWind: o.roundWind, minFan: o.minFan, enableBlessings: !!o.enableBlessings, seats: o.seats.map((s) => ({ name: s.name, isHuman: s.isHuman })) });
 
 function normalizeOptions(raw) {
   const r = (raw && typeof raw === 'object') ? raw : {};
@@ -18,13 +18,14 @@ function normalizeOptions(raw) {
   if (!Number.isInteger(roundWind) || roundWind < 0 || roundWind > 3) throw new Error('圈风不合法（应为 0..3）');
   const minFan = r.minFan === undefined ? DEFAULT_MIN_FAN : r.minFan;
   if (typeof minFan !== 'number' || !Number.isFinite(minFan) || minFan < 0) throw new Error('起和番不合法');
+  const enableBlessings = !!r.enableBlessings; // 私货番开关：缺省 false
   const rawSeats = Array.isArray(r.seats) ? r.seats : [];
   const seats = [];
   for (let i = 0; i < 4; i++) {
     const s = (rawSeats[i] && typeof rawSeats[i] === 'object') ? rawSeats[i] : {};
     seats.push({ name: typeof s.name === 'string' ? s.name : '玩家' + (i + 1), isHuman: s.isHuman === undefined ? true : !!s.isHuman });
   }
-  return { seed, dealer, roundWind, minFan, seats };
+  return { seed, dealer, roundWind, minFan, enableBlessings, seats };
 }
 
 function sameKindId(a, b) {
@@ -84,6 +85,13 @@ class Game {
     this.claim = null;
     this.turnFlags = null;
     this.discardSeq = [];
+    // 私货番判定状态（见 docs/rules-fans.md §8）
+    this.anyMeld = false;                        // 本局是否有人鸣牌（吃/碰/杠；补花不算）
+    this.dealerAnGang = false;                   // 庄家本局是否开过暗杠
+    this.firstDrawDone = [false, false, false, false]; // 各座位是否已完成首次摸牌
+    this.dealerFirstDiscardDone = false;         // 庄家本局是否已打出第一张牌
+    this.discardCount = [0, 0, 0, 0];            // 各座位弃牌次数
+    this.firstDiscardTileId = [-1, -1, -1, -1];  // 各座位本局打出的第一张牌 id（未打出为 -1）
     this.phase = PHASES.TURN;
     this.turnSeat = o.dealer;
 
@@ -100,6 +108,7 @@ class Game {
     this.hands[o.dealer].push(dealer14);
     for (const h of this.hands) h.sort(asc);
     this._emit({ type: EVENTS.DEAL, hands: this.hands.map((h) => h.slice()) });
+    this.firstDrawDone[o.dealer] = true; // 庄家起手 14 张即完成首次摸牌
     // 起手补花（从庄家起逐家处理），摸到花牌立即亮出并补张
     const initLast = [-1, -1, -1, -1];
     for (let k = 0; k < 4; k++) {
@@ -118,7 +127,7 @@ class Game {
       }
     }
     const drawnTile = isFlowerId(dealer14) ? initLast[o.dealer] : dealer14;
-    this._enterTurn(o.dealer, { justDrew: true, kongBloom: false, isLastDraw: false, drawnTile });
+    this._enterTurn(o.dealer, { justDrew: true, kongBloom: false, isLastDraw: false, drawnTile, firstDraw: false, fromFlower: false });
   }
 
   /* ---------- 基础访问 ---------- */
@@ -219,6 +228,7 @@ class Game {
       if (dt >= 0 && this._canHuOnTile(seat, dt, {
         selfDraw: true, isLastTile: this._countVisible(kindOfId(dt), -1) === 3,
         isLastDraw: this.turnFlags.isLastDraw, isKongBloom: this.turnFlags.kongBloom,
+        firstDraw: !!this.turnFlags.firstDraw, fromFlower: !!this.turnFlags.fromFlower,
       })) list.push({ type: 'hu', tileId: dt });
     }
     return list;
@@ -235,6 +245,7 @@ class Game {
       isLastDraw: !!flags.isLastDraw,
       isKongBloom: !!flags.isKongBloom,
       isRobbingKong: !!flags.isRobbingKong,
+      blessing: this._blessingFor(seat, tileId, flags),
     };
     const r = calculateFan({ hand: this.hands[seat], winTile: tileId, melds: this.melds[seat], flowers: this.flowers[seat], context: ctx });
     return r.valid && r.total >= this.minFan;
@@ -276,21 +287,21 @@ class Game {
     let src = firstSource;
     let flowerOccurred = false;
     while (true) {
-      if (this.wallPos >= TOTAL_TILES) return { empty: true, kongBloom: false, tileId: -1 };
+      if (this.wallPos >= TOTAL_TILES) return { empty: true, kongBloom: false, tileId: -1, source: src };
       const tile = this.wall[this.wallPos++];
       this._emit({ type: EVENTS.DRAW, seat, tileId: tile, source: src, wallRemaining: this.wallRemaining() });
       if (isFlowerId(tile)) {
         this.flowers[seat].push(tile);
         const next = this.wallPos < TOTAL_TILES ? this.wall[this.wallPos] : -1;
         this._emit({ type: EVENTS.FLOWER, seat, tileId: tile, replacementId: next });
-        if (next === -1) return { empty: true, kongBloom: false, tileId: -1 };
+        if (next === -1) return { empty: true, kongBloom: false, tileId: -1, source: src };
         flowerOccurred = true;
         src = 'flower';
         continue;
       }
       this.hands[seat].push(tile);
       this.hands[seat].sort(asc);
-      return { empty: false, kongBloom: firstSource === 'kong' && !flowerOccurred, tileId: tile };
+      return { empty: false, kongBloom: firstSource === 'kong' && !flowerOccurred, tileId: tile, source: src };
     }
   }
 
@@ -302,7 +313,12 @@ class Game {
   }
   _afterDrawTurn(seat, res) {
     if (res.empty) { this._endDraw(); return; }
-    this._enterTurn(seat, { justDrew: true, kongBloom: res.kongBloom, isLastDraw: this.wallRemaining() === 0, drawnTile: res.tileId });
+    const wasFirstDraw = !this.firstDrawDone[seat];
+    this.firstDrawDone[seat] = true; // 补花换牌不是独立的一次摸牌完成，整个摸牌过程只记一次
+    this._enterTurn(seat, {
+      justDrew: true, kongBloom: res.kongBloom, isLastDraw: this.wallRemaining() === 0, drawnTile: res.tileId,
+      firstDraw: wasFirstDraw, fromFlower: res.source === 'flower',
+    });
   }
   _endDraw() {
     this.phase = PHASES.ENDED;
@@ -339,6 +355,11 @@ class Game {
       logRef.action.tileId = removed;
       this.discards[seat].push(removed);
       this.discardSeq.push({ seat, tileId: removed, claimed: false });
+      if (this.discardCount[seat] === 0) {
+        this.firstDiscardTileId[seat] = removed;
+        if (seat === this.dealer) this.dealerFirstDiscardDone = true;
+      }
+      this.discardCount[seat] += 1;
       this.turnFlags = null;
       this._emit({ type: EVENTS.DISCARD, seat, tileId: removed, wallRemaining: this.wallRemaining() });
       this._openDiscardClaim(seat, removed);
@@ -351,6 +372,7 @@ class Game {
         flags: {
           selfDraw: true, fromSeat: -1, isLastTile: this._countVisible(kindOfId(opt.tileId), -1) === 3,
           isLastDiscard: false, isLastDraw: tf.isLastDraw, isKongBloom: tf.kongBloom, isRobbingKong: false,
+          firstDraw: !!(tf && tf.firstDraw), fromFlower: !!(tf && tf.fromFlower),
         },
       }]);
       return;
@@ -388,7 +410,7 @@ class Game {
     for (let d = 1; d < 4; d++) {
       const s = (discarder + d) % 4;
       const list = [];
-      if (this._canHuOnTile(s, tileId, { selfDraw: false, isLastDiscard: wallEmpty, isLastTile })) list.push({ type: 'hu', tileId });
+      if (this._canHuOnTile(s, tileId, { selfDraw: false, fromSeat: discarder, isLastDiscard: wallEmpty, isLastTile })) list.push({ type: 'hu', tileId });
       const c = this._countInHand(s, kind);
       if (c >= 3 && !wallEmpty) list.push({ type: 'gang', tileId, mode: 'ming' });
       if (c >= 2) list.push({ type: 'peng', tileId });
@@ -466,8 +488,9 @@ class Game {
       const t2 = this._takeKind(claimer, kind);
       const meld = { type: 'peng', mode: 'peng', tiles: [t1, t2, tileId].sort(asc), fromSeat: discarder, claimedId: tileId };
       this.melds[claimer].push(meld);
+      this.anyMeld = true;
       this._emit({ type: EVENTS.PENG, seat: claimer, fromSeat: discarder, tileId, meld: cloneMeld(meld) });
-      this._enterTurn(claimer, { justDrew: false, kongBloom: false, isLastDraw: false, drawnTile: -1 });
+      this._enterTurn(claimer, { justDrew: false, kongBloom: false, isLastDraw: false, drawnTile: -1, firstDraw: false, fromFlower: false });
       return;
     }
     if (act.type === 'gang') {
@@ -476,6 +499,7 @@ class Game {
       const t3 = this._takeKind(claimer, kind);
       const meld = { type: 'gang', mode: 'ming', tiles: [t1, t2, t3, tileId].sort(asc), fromSeat: discarder, claimedId: tileId };
       this.melds[claimer].push(meld);
+      this.anyMeld = true;
       this._emit({ type: EVENTS.GANG, seat: claimer, fromSeat: discarder, tileId, mode: 'ming', meld: cloneMeld(meld) });
       if (this.wallRemaining() === 0) { this._endDraw(); return; }
       const res = this._drawReplacements(claimer, 'kong');
@@ -487,8 +511,9 @@ class Game {
       const t2 = this._takeKind(claimer, kindOfId(act.tiles[1]));
       const meld = { type: 'chi', mode: 'chi', tiles: [t1, t2, tileId].sort(asc), fromSeat: discarder, claimedId: tileId };
       this.melds[claimer].push(meld);
+      this.anyMeld = true;
       this._emit({ type: EVENTS.CHI, seat: claimer, fromSeat: discarder, tileId, meld: cloneMeld(meld) });
-      this._enterTurn(claimer, { justDrew: false, kongBloom: false, isLastDraw: false, drawnTile: -1 });
+      this._enterTurn(claimer, { justDrew: false, kongBloom: false, isLastDraw: false, drawnTile: -1, firstDraw: false, fromFlower: false });
     }
   }
 
@@ -499,6 +524,8 @@ class Game {
     tiles.sort(asc);
     const meld = { type: 'gang', mode: 'an', tiles, fromSeat: -1, claimedId: -1 };
     this.melds[seat].push(meld);
+    this.anyMeld = true;
+    if (seat === this.dealer) this.dealerAnGang = true;
     this._emit({ type: EVENTS.GANG, seat, fromSeat: -1, tileId: tiles[0], mode: 'an', meld: cloneMeld(meld) });
     if (this.wallRemaining() === 0) { this._endDraw(); return; }
     const res = this._drawReplacements(seat, 'kong');
@@ -535,6 +562,7 @@ class Game {
     meld.tiles = [...meld.tiles, actual].sort(asc);
     meld.type = 'gang';
     meld.mode = 'bu';
+    this.anyMeld = true;
     this._emit({ type: EVENTS.GANG, seat, fromSeat: -1, tileId: actual, mode: 'bu', meld: cloneMeld(meld) });
     if (this.wallRemaining() === 0) { this._endDraw(); return; }
     const res = this._drawReplacements(seat, 'kong');
@@ -558,6 +586,34 @@ class Game {
     this._executeBuGang(rob.seat, rob.tileId, rob.meldIndex);
   }
 
+  // 私货番判定：天和 / 地和 / 人和（docs/rules-fans.md §8）；未开启或条件不成立返回 null
+  _blessingFor(seat, tileId, flags) {
+    if (!this.options.enableBlessings) return null;
+    const dealer = this.dealer;
+    if (flags.selfDraw) {
+      if (seat === dealer) {
+        // 天和：庄家起手补花后首个回合自摸成和，且本局尚未打过牌、未开过暗杠
+        if (!this.dealerFirstDiscardDone && this.discardCount[dealer] === 0 && !this.dealerAnGang) return 'tian';
+        return null;
+      }
+      // 人和Ⅱ：闲家本局首次摸牌即自摸成和，此前全场无人鸣牌，且和牌张不是补花换来的牌
+      if (!this.anyMeld && flags.firstDraw && !flags.fromFlower) return 'ren';
+      return null;
+    }
+    if (flags.isRobbingKong) return null;
+    const from = flags.fromSeat;
+    if (from === dealer) {
+      // 地和：闲家和庄家本局打出的第一张牌，且庄家此前没有开过暗杠
+      if (seat !== dealer && !this.dealerAnGang && this.discardCount[dealer] === 1
+        && this.firstDiscardTileId[dealer] === tileId) return 'di';
+      return null;
+    }
+    // 人和Ⅰ：闲家在首次摸牌前和了另一闲家本局打出的第一张牌，且此前全场无人吃碰杠
+    if (seat !== dealer && from >= 0 && from !== seat && !this.anyMeld && !this.firstDrawDone[seat]
+      && this.discardCount[from] === 1 && this.firstDiscardTileId[from] === tileId) return 'ren';
+    return null;
+  }
+
   _settleHu(seat, tileId, flags) {
     const ctx = {
       selfDraw: !!flags.selfDraw,
@@ -568,6 +624,7 @@ class Game {
       isLastDraw: !!flags.isLastDraw,
       isKongBloom: !!flags.isKongBloom,
       isRobbingKong: !!flags.isRobbingKong,
+      blessing: this._blessingFor(seat, tileId, flags),
     };
     const fr = calculateFan({
       hand: this.hands[seat].slice(), winTile: tileId,

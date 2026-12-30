@@ -15,12 +15,12 @@ function describe(result) {
   return 'total=' + result.total + ' [' + result.fans.map((f) => f.name + '×' + f.count + '=' + f.value * f.count).join(', ') + ']';
 }
 
-test('FAN_CATALOG 与规则表的 82 条番种一一对应', () => {
+test('FAN_CATALOG 与规则表的 87 条番种一一对应', () => {
   const got = new Map(FAN_CATALOG.map((f) => [f.name, f.value]));
   for (const [name, value] of Object.entries(FAN_VALUES)) {
     assert.equal(got.get(name), value, '番种 ' + name + ' 缺失或番数不符');
   }
-  assert.equal(FAN_CATALOG.length, 82, '番种总数应为 82');
+  assert.equal(FAN_CATALOG.length, 87, '番种总数应为 87');
   for (const f of FAN_CATALOG) {
     assert.ok(typeof f.description === 'string' && f.description.length > 0, f.name + ' 缺少说明');
   }

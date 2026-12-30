@@ -8,13 +8,13 @@
 
 /* ═══════════ 0. 目录与归属 ═══════════
  *  前端（frontend-writer）：index.html、styles/**、src/ui/**
- *  后端（backend-writer） ：src/core/**、server.mjs、package.json、tests/**（tests/acceptance/** 除外）
- *  主 Agent              ：shared/**、docs/**、tests/acceptance/**
+ *  后端（backend-writer） ：server.mjs、server/**、src/core/**、package.json、tests/**（tests/acceptance/** 除外）
+ *  主 Agent              ：shared/**、docs/**、tools/**、tests/acceptance/**
  */
 
 /* ═══════════ 1. 常量与牌 ═══════════ */
 
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 export const SEAT_COUNT = 4;
 export const TOTAL_TILES = 144;
 export const HAND_SIZE = 13;
@@ -177,6 +177,7 @@ export const EVENTS = Object.freeze({
  *   dealer: number,                                     // 本局庄家 0..3
  *   roundWind: number,                                  // 圈风 0..3（0 东）
  *   minFan: number,                                     // 起和番，标准为 8
+ *   enableBlessings?: boolean,                          // 私货番开关：是否计天和/地和/人和（各 8 番），默认 false
  *   seats: [{ name: string, isHuman: boolean }]         // 4 项，下标为座位号
  * }
  *
@@ -265,7 +266,8 @@ export const EVENTS = Object.freeze({
  *   isLastDiscard?: boolean,    // 海底捞月
  *   isLastDraw?: boolean,       // 妙手回春
  *   isKongBloom?: boolean,      // 杠上开花（开杠后的补张成和；补花成和不置此位）
- *   isRobbingKong?: boolean     // 抢杠和
+ *   isRobbingKong?: boolean,    // 抢杠和
+ *   blessing?: 'tian' | 'di' | 'ren' | null   // 私货番：天和/地和/人和；null＝不计（细则见 docs/rules-fans.md）
  * }
  *
  * calculateFan(input) -> FanResult
@@ -291,7 +293,7 @@ export const EVENTS = Object.freeze({
  *       seven-pairs：七组 pair；thirteen-orphans、lesser-honors-knitted、greater-honors-knitted：一组 special（全部 14 张）。
  *   }
  *
- * FAN_CATALOG -> [{ name: string, value: number, description: string }]   // 全部 82 条番种（含花牌），按番数升序
+ * FAN_CATALOG -> [{ name: string, value: number, description: string }]   // 全部 87 条番种（含花牌与天和/地和/人和增补番），按番数升序
  *
  * shanten(hand, melds?) -> number   // 向听数：-1 已成和牌型，0 听牌，n 还差 n 张；hand 不含花牌
  */
@@ -307,4 +309,201 @@ export const EVENTS = Object.freeze({
  *   返回的 action 必须是 actions 中的一条（牌 id 可换成同种牌的另一张）。
  *   纯函数：不修改入参，同样的输入必得同样的输出。
  *   reason 是一句简短中文，用于"提示"功能展示。
+ */
+
+/* ═══════════ 7. 局域网联机（LAN） ═══════════ */
+
+/**
+ * 7.1 总体结构
+ *   服务器是唯一权威。房主在本机执行 `node server.mjs` 起服务，服务器持有完整牌局状态；
+ *   浏览器只做两件事：提交动作、接收按自己座位过滤后的视图。
+ *   · 传输：HTTP JSON（客户端→服务器）+ SSE（服务器→客户端），零第三方依赖。
+ *   · 认证：每位玩家持有一个 token，创建/加入房间时下发；此后每个请求都要带 token。
+ *   · 视角：服务器只把 game.getView(该玩家座位) 发给该玩家，他人暗牌永不外泄。
+ *   · 人机：空座位由服务器调用 src/core/ai.js 代打，延迟 aiDelayMs 毫秒。
+ *   · 断线：SSE 断开即标记 connected = false；人机座位由服务器接管继续打完本局。
+ *
+ * 7.2 常量
+ */
+
+export const LAN_PROTOCOL_VERSION = 1;
+export const LAN_MAX_PLAYERS = 4;            // 房间最多 4 名真人
+export const LAN_TOKEN_HEADER = 'x-lan-token';// 携带 token 的请求头（小写）
+export const LAN_DEFAULT_AI_DELAY_MS = 1500;  // 服务器代打人机座位时的思考延迟
+export const LAN_DEFAULT_MIN_FAN = 8;         // 起和番
+export const LAN_DEFAULT_HANDS = 1;           // 房间总局数：1 或 4（一圈）
+
+/** 房间状态：waiting 等人 / playing 开局中 / ended 本局已结束（可开下一局） */
+export const LAN_STATUS = Object.freeze({ WAITING: 'waiting', PLAYING: 'playing', ENDED: 'ended' });
+
+/** SSE 帧的事件名 */
+export const LAN_EVENTS = Object.freeze({
+  HELLO: 'hello',   // 连上后的第一帧：{ room, you }
+  ROOM: 'room',     // 房间信息变化：{ room }
+  STATE: 'state',   // 对局状态变化：{ view, events, log }
+  ERROR: 'error'    // 服务端错误：{ code, message }
+});
+
+/** 错误码。响应体统一为 { error: { code, message } } */
+export const LAN_ERRORS = Object.freeze({
+  BAD_REQUEST: 'bad_request',
+  NAME_REQUIRED: 'name_required',
+  ROOM_NOT_FOUND: 'room_not_found',
+  ROOM_FULL: 'room_full',
+  ROOM_STARTED: 'room_started',
+  BAD_TOKEN: 'bad_token',
+  NOT_HOST: 'not_host',
+  NOT_READY: 'not_ready',
+  NOT_YOUR_TURN: 'not_your_turn',
+  ILLEGAL_ACTION: 'illegal_action',
+  INTERNAL: 'internal'
+});
+
+/** 错误码 → 对应 HTTP 状态码 */
+export const LAN_ERROR_STATUS = Object.freeze({
+  bad_request: 400, name_required: 400, illegal_action: 400,
+  room_not_found: 404, bad_token: 401, not_host: 403,
+  room_full: 409, room_started: 409, not_ready: 409, not_your_turn: 409,
+  internal: 500
+});
+
+/** 错误码 → 中文提示（前端可直接展示） */
+export const LAN_ERROR_MESSAGES = Object.freeze({
+  bad_request: '请求格式不对',
+  name_required: '请先填写昵称',
+  room_not_found: '房间不存在或已解散',
+  room_full: '房间已满',
+  room_started: '对局已经开始，无法加入',
+  bad_token: '身份凭证无效，请重新加入房间',
+  not_host: '只有房主可以执行这个操作',
+  not_ready: '还有玩家没有准备',
+  not_your_turn: '还没轮到你行动',
+  illegal_action: '这个动作不合法',
+  internal: '服务器出错了'
+});
+
+/** 按错误码取中文提示；未知码返回通用文案 */
+export function lanErrorMessage(code) {
+  return LAN_ERROR_MESSAGES[code] || LAN_ERROR_MESSAGES.internal;
+}
+
+/** 路由表。roomId 为 6 位大写字母数字串 */
+export const LAN_ROUTES = Object.freeze({
+  INFO: '/api/lan/info',
+  ROOMS: '/api/lan/rooms',
+  ROOM: (roomId) => `/api/lan/rooms/${roomId}`,
+  JOIN: (roomId) => `/api/lan/rooms/${roomId}/join`,
+  READY: (roomId) => `/api/lan/rooms/${roomId}/ready`,
+  START: (roomId) => `/api/lan/rooms/${roomId}/start`,
+  NEXT: (roomId) => `/api/lan/rooms/${roomId}/next`,
+  ACTION: (roomId) => `/api/lan/rooms/${roomId}/action`,
+  LEAVE: (roomId) => `/api/lan/rooms/${roomId}/leave`,
+  STREAM: (roomId) => `/api/lan/rooms/${roomId}/stream`
+});
+
+/**
+ * 7.3 数据结构
+ *
+ * LanInfo = {                                     // GET /api/lan/info，无需 token
+ *   version: number,                              // LAN_PROTOCOL_VERSION
+ *   host: string,                                 // 服务器绑定地址，如 '0.0.0.0'
+ *   port: number,
+ *   addresses: string[]                           // 局域网可访问地址，如 ['192.168.1.10:5173']
+ * }
+ *
+ * LanPlayer = {
+ *   playerId: string,                             // 玩家唯一 id
+ *   name: string,                                 // 昵称
+ *   seat: number,                                 // 座位号 0..3
+ *   ready: boolean,                               // 是否已准备
+ *   connected: boolean,                           // 是否在线
+ *   isAI: boolean                                 // true 表示服务器代打的空位
+ * }
+ *
+ * LanSeat = {
+ *   seat: number,                                 // 座位号 0..3
+ *   kind: 'human' | 'ai' | 'empty',               // 座位类型
+ *   name: string,                                 // 展示名（人机为 '电脑N'）
+ *   playerId: string | null,                      // 真人玩家 id
+ *   ready: boolean
+ * }
+ *
+ * LanRoom = {
+ *   roomId: string,                               // 6 位房间号
+ *   hostId: string,                               // 房主的 playerId
+ *   status: 'waiting' | 'playing' | 'ended',
+ *   minFan: number,                               // 起和番
+ *   hands: number,                                // 总局数 1 或 4
+ *   aiDelayMs: number,                            // 服务器人机思考延迟
+ *   dealer: number,                               // 当前庄家座位
+ *   roundWind: number,                            // 圈风 0..3
+ *   handIndex: number,                            // 已完成局数，从 0 开始
+ *   totals: number[4],                            // 各座位累计净得分
+ *   players: LanPlayer[],                         // 按座位号升序
+ *   seats: LanSeat[4],                            // 4 个座位槽（含空位与人机）
+ *   createdAt: number                             // 创建时间戳（毫秒）
+ * }
+ *
+ * 7.4 HTTP 接口
+ *   除 INFO 与 ROOM 创建、加入外，都要求请求头 x-lan-token: <token>。
+ *   SSE 的 EventSource 不能带自定义头，STREAM 端点额外接受 ?token=<token> 查询参数。
+ *   所有响应均为 application/json（STREAM 除外，为 text/event-stream）。
+ *
+ *   POST   /api/lan/info                          → 无
+ *   GET    /api/lan/info                          → LanInfo
+ *   GET    /api/lan/rooms                         → { rooms: LanRoom[] }   房间列表（只含公开信息）
+ *   POST   /api/lan/rooms                         body { name, minFan?, hands?, aiDelayMs? }
+ *                                                  → { roomId, playerId, token, room }
+ *   POST   /api/lan/rooms/:roomId/join            body { name }
+ *                                                  → { roomId, playerId, token, room }
+ *   GET    /api/lan/rooms/:roomId                 → { room }
+ *   POST   /api/lan/rooms/:roomId/ready           body { ready: boolean } → { room }
+ *   POST   /api/lan/rooms/:roomId/start           → { room }   仅房主；所有真人已准备才可开始
+ *   POST   /api/lan/rooms/:roomId/next            → { room }   仅房主；开下一局，庄家轮转
+ *   POST   /api/lan/rooms/:roomId/action          body { action: Action } → { view, events, actions }
+ *   POST   /api/lan/rooms/:roomId/leave           → { ok: true }
+ *   GET    /api/lan/rooms/:roomId/stream          → SSE 流
+ *
+ *   action 请求体只带动作本身，座位由服务器按 token 判定，客户端说的座位不作数。
+ *   引擎拒绝的动作 → 400 { error: { code: 'illegal_action', message } }。
+ *   不是你的回合 → 409 { error: { code: 'not_your_turn' } }。
+ *
+ * 7.5 SSE 帧
+ *   每帧格式：event: <LAN_EVENTS 中的名字>\ndata: <JSON>\n\n
+ *   hello → { room, you }                 you = { playerId, seat, name }
+ *   room  → { room }
+ *   state → { view, events, log, actions } view 是本玩家视角的 View（§3）；
+ *                                       events 是本次变化产生的事件数组；
+ *                                       log 仅在一局结束时给出（ReplayLog，供存复盘）；
+ *                                       actions 是该玩家此刻的合法动作数组（引擎 getLegalActions 的结果，
+ *                                       没有则为 []）。客户端必须以此为准判断能否和/杠，不得本地推导。
+ *   error → { code, message }
+ *
+ *   服务器每 15 秒发一行 `:keepalive` 注释保活。
+ *
+ *   事件过滤（必须遵守，防止泄露他人暗牌）：
+ *   服务器不得直接下发 engine.getEvents() 的原文，必须按接收者过滤后下发。
+ *   · deal      ：只发给本人，hands 只含自己的手牌；其他人不收到 deal。
+ *   · draw      ：本人事件带 tileId；他人事件去掉 tileId（只留 seat、source、wallRemaining）。
+ *   · flower    ：本人事件带 tileId 与 replacementId；他人事件去掉这两个字段。
+ *   · game_start、discard、claim_open、chi、peng、gang、pass、hu、draw_game、hand_end：公开信息，原样下发。
+ *   · 其余未知类型：不下发。
+ *
+ * 7.6 前端适配器（src/ui/lan/）必须提供与 Game 同构的接口
+ *   phase, turnSeat,
+ *   getPendingSeats() -> number[]
+ *   getLegalActions(seat) -> Action[]  // 必须直接返回服务器 state 帧里的 actions（自己座位），
+ *                                                其他座位返回 []；不得在客户端自行推导合法动作
+ *   act(seat, action) -> Promise<Event[]>  // 提交给服务器，本地不推进牌局
+ *   getView(seat) -> View                  // 最近一次从服务器收到的视图
+ *   getLog() -> ReplayLog
+ *   onUpdate(cb) -> () => void             // 服务器推送新状态时回调，返回取消订阅函数
+ *   isServerDriven: boolean                // 恒为 true：人机由服务器代打
+ *   联机模式下客户端不得自行推进牌局，不得本地推演他人动作。
+ *
+ * 7.7 新增文件（两端互不重叠）
+ *   前端：src/ui/lan/client.js、src/ui/lan/game.js、src/ui/views/lan-home.js、
+ *         src/ui/views/lan-game.js、styles/lan.css；并改 index.html、src/ui/main.js、src/ui/views/menu.js
+ *   后端：server/lan/rooms.mjs、server/lan/api.mjs；并改 server.mjs
+ *   主机默认监听 0.0.0.0，启动时把局域网访问地址打印到控制台；HOST / PORT 环境变量仍可覆盖。
  */

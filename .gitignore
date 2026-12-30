@@ -1,6 +1,9 @@
 # 构建中间产物
 build/
 
+# 临时抓取缓存
+.scratch/
+
 # 依赖（本项目零依赖，留着以防将来用 npm 装工具）
 node_modules/
 

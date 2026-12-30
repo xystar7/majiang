@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../src/core/engine.js';
+import { restoreGame } from '../src/core/replay.js';
 import { kindOfId, isFlowerId, idOfKind } from '../shared/contract.js';
 
 const SEATS = [{ name: 'A', isHuman: true }, { name: 'B', isHuman: false }, { name: 'C', isHuman: false }, { name: 'D', isHuman: false }];
@@ -193,7 +194,20 @@ test('相同 seed 与动作序列产生完全相同的事件序列与日志', ()
   playAll(g1);
   playAll(g2);
   assert.equal(JSON.stringify(g1.getEvents()), JSON.stringify(g2.getEvents()));
-  assert.equal(JSON.stringify(g1.getLog()), JSON.stringify(g2.getLog()));
+  // createdAt 是各局各自的创建时刻（两局可能跨毫秒），比较日志时忽略，单独校验其 ISO 格式
+  const stripCreatedAt = (log) => {
+    const rest = { ...log };
+    delete rest.createdAt;
+    return rest;
+  };
+  const log1 = g1.getLog();
+  const log2 = g2.getLog();
+  assert.equal(JSON.stringify(stripCreatedAt(log1)), JSON.stringify(stripCreatedAt(log2)));
+  for (const log of [log1, log2]) {
+    assert.equal(typeof log.createdAt, 'string');
+    assert.ok(!Number.isNaN(Date.parse(log.createdAt)), 'createdAt 应为合法的 ISO 时间字符串');
+    assert.equal(new Date(log.createdAt).toISOString(), log.createdAt, 'createdAt 应为标准 ISO 格式');
+  }
   const g3 = createGame({ ...OPTS, seed: 555 });
   playAll(g3);
   assert.notEqual(JSON.stringify(g3.getEvents()), JSON.stringify(g1.getEvents()));
@@ -220,4 +234,61 @@ test('事件字段结构符合契约', () => {
     if (e.type === 'pass') assert.ok(Number.isInteger(e.seat));
   }
   assert.ok(claimOpen >= 1);
+});
+
+test('私货番开关：默认关闭不出现天和/地和/人和，选项随日志与复盘还原', () => {
+  const game = createGame(OPTS);
+  assert.equal(game.options.enableBlessings, false);
+  assert.equal(game.getLog().options.enableBlessings, false);
+  for (const seed of [1, 7, 20261224]) {
+    const g = createGame({ ...OPTS, seed });
+    playAll(g);
+    const res = g.getView(-1).result;
+    assert.ok(res);
+    for (const w of res.winners || []) {
+      for (const f of w.fans) {
+        assert.ok(!['天和', '地和', '人和'].includes(f.name), '默认关闭不应计 ' + f.name);
+      }
+    }
+  }
+  const gOn = createGame({ ...OPTS, enableBlessings: true });
+  assert.equal(gOn.options.enableBlessings, true);
+  const log = gOn.getLog();
+  assert.equal(log.options.enableBlessings, true);
+  const restored = restoreGame(log, 0);
+  assert.equal(restored.options.enableBlessings, true);
+});
+
+test('私货番：开启后庄家起手直接成和判为天和', () => {
+  const dealer = 2;
+  // 一手已成的和牌：m1m1m1 m2m2m2 m3m3m3 p1p1p1 s1s1
+  const winningHand = [
+    idOfKind('m1', 0), idOfKind('m1', 1), idOfKind('m1', 2),
+    idOfKind('m2', 0), idOfKind('m2', 1), idOfKind('m2', 2),
+    idOfKind('m3', 0), idOfKind('m3', 1), idOfKind('m3', 2),
+    idOfKind('p1', 0), idOfKind('p1', 1), idOfKind('p1', 2),
+    idOfKind('s1', 0), idOfKind('s1', 1),
+  ].sort((a, b) => a - b);
+  const setup = (enableBlessings) => {
+    const g = createGame({ ...OPTS, dealer, minFan: 0, enableBlessings });
+    // 真实发牌初始化后，把庄家起手牌替换为已成和的 14 张（模拟起手成和）
+    g.hands[dealer] = winningHand.slice();
+    g.turnFlags = { ...g.turnFlags, drawnTile: winningHand[winningHand.length - 1] };
+    return g;
+  };
+  const on = setup(true);
+  const huOn = on.getLegalActions(dealer).find((a) => a.type === 'hu');
+  assert.ok(huOn, '庄家起手应可和牌');
+  on.act(dealer, huOn);
+  const resOn = on.getView(-1).result;
+  assert.equal(resOn.type, 'hu');
+  const wOn = resOn.winners[0];
+  assert.ok(wOn.fans.some((f) => f.name === '天和'), '开启后应判为天和');
+
+  const off = setup(false);
+  const huOff = off.getLegalActions(dealer).find((a) => a.type === 'hu');
+  assert.ok(huOff, '关闭私货番时起手也应可和牌');
+  off.act(dealer, huOff);
+  const wOff = off.getView(-1).result.winners[0];
+  assert.ok(!wOff.fans.some((f) => f.name === '天和'), '关闭时不应计天和');
 });

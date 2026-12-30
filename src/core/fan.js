@@ -1,94 +1,106 @@
-// 番数计算：国标麻将 82 条番种、拆解枚举与不计规则（规则事实来源：docs/rules-fans.md）
+// 番数计算：国标麻将（雀渣 / 国际麻将联盟 MIL 口径）87 条番种、拆解枚举与不计规则
+// 规则事实来源：docs/rules-fans.md（§2 番种表、§3 五大计分原则、§4 严格独听、§5 幺九刻细则、
+// §6 箭刻/三元/四喜互斥、§7 杠系列与暗刻系列、§8 私货番）
 import { KINDS, KIND_META, kindOfId, isFlowerId } from '../../shared/contract.js';
 
 const K34 = KINDS.slice(0, 34);
 const KIDX = Object.create(null);
 K34.forEach((k, i) => { KIDX[k] = i; });
 
-/* ---------- 番种表（与 docs/rules-fans.md 表格一一对应，按番数升序） ---------- */
+// 听牌番种名称：字与字之间是 U+30FB「・」
+const WAIT_EDGE = '独听\u30fb边张';
+const WAIT_CLOSED = '独听\u30fb嵌张';
+const WAIT_SINGLE = '独听\u30fb单钓';
+
+/* ---------- 番种表（与 docs/rules-fans.md §2 的 87 条一一对应，按番数升序） ---------- */
 const RAW_CATALOG = [
-  ['花牌', 1, '春夏秋冬、梅兰竹菊各一张，每花计1分；不计入起和分，和牌后才计分；补花成和计自摸分，不计杠上开花。'],
-  ['幺九刻', 1, '3张相同的一、九序数牌及字牌组成的刻子。'],
-  ['自摸', 1, '自己抓进牌成和牌。'],
-  ['坎张', 1, '和两张牌之间的牌（如13和2、24和3）；4556和5也算坎张，但手中有45567而和6则不算，依此类推。'],
-  ['无字', 1, '和牌中没有风、箭牌。'],
-  ['连六', 1, '由一种花色六张序数相连的牌组成的两副顺子（如123456或456789）。'],
-  ['喜相逢', 1, '由两种不同花色的两副序数相同的顺子组成。'],
-  ['缺一门', 1, '和牌中缺少一种花色的序数牌。'],
-  ['明杠', 1, '自己有暗刻时，碰入他家打出的一张相同的牌开杠；或自己抓进一张与已碰明刻相同的牌开杠。'],
-  ['单钓将', 1, '以手中单张牌作将牌和牌。'],
-  ['边张', 1, '单和 123 的 3 及 789 的 7，或 1233 和 3、7789 和 7 都为边张。手中有 12345 和 3、56789 和 7 不算和边张。'],
-  ['一般高', 1, '由一种花色的两副序数相同的顺子组成。'],
-  ['老少副', 1, '由一种花色的123和789两副顺子组成。'],
-  ['平和', 2, '由四副顺子和序数牌作将牌组成；边张、坎张、单钓不影响平和。'],
-  ['箭刻', 2, '由中、发、白三张相同的牌组成的刻子（包括杠）。'],
-  ['断幺', 2, '和牌中没有一、九及字牌。'],
-  ['圈风刻', 2, '和牌中有与圈风相同的风牌刻子（包括杠）。'],
-  ['门风刻', 2, '和牌中有与本人门风相同的风牌刻子（包括杠）。'],
-  ['四归一', 2, '和牌中，有4张相同的牌归于一家的顺子、刻子、对子、将牌中（不包括杠牌）。'],
-  ['门前清', 2, '没有吃牌、碰牌、明杠，和他家打出的牌成和。'],
-  ['双同刻', 2, '两副序数相同的刻子。'],
-  ['双暗刻', 2, '两副暗刻。'],
-  ['暗杠', 2, '抓进4张相同的牌开杠。'],
-  ['和绝张', 4, '和牌池、桌面已亮明三张所剩的第四张相同的牌；抢杠和不计和绝张。'],
-  ['不求人', 4, '四副牌及将牌全部没有吃牌、碰牌和明杠，自摸和牌。'],
-  ['全带幺', 4, '每副牌及将牌都含有一、九序数牌或字牌。'],
-  ['双明杠', 4, '和牌中有两副明杠。'],
-  ['明暗杠', 5, '和牌中同时有一副明杠和一副暗杠。'],
-  ['混一色', 6, '由一种花色的序数牌和字牌组成。'],
-  ['三色三步高', 6, '由三种花色的三副依次递增一位序数的顺子组成。'],
-  ['五门齐', 6, '由三种花色的序数牌、风牌和箭牌组成，五门齐全。'],
-  ['碰碰和', 6, '由四副刻子（包括杠）和将牌组成。'],
-  ['全求人', 6, '四副牌全靠吃牌、碰牌（包括明杠）组成，单钓并和他人打出的牌；不计单钓将。'],
-  ['双箭刻', 6, '碰出或抓进两副中、发、白的刻子（包括杠）。'],
-  ['双暗杠', 6, '和牌中有两副暗杠。'],
-  ['三色三同顺', 8, '由三种花色的三副序数相同的顺子组成。'],
-  ['花龙', 8, '由三种花色的三副顺子连成1至9的序数牌（如123、456、789各在一色）。'],
-  ['抢杠和', 8, '和他人自己抓进并开出的明杠牌；不计和绝张。'],
-  ['杠上开花', 8, '开杠后从牌墙补进的牌成和（不包括补花）；不计自摸。'],
-  ['海底捞月', 8, '和打出的最后一张牌。'],
-  ['无番和', 8, '在和牌中，数不出任何番种分（花牌不计算在内）。'],
-  ['妙手回春', 8, '自摸牌墙上的最后一张牌和牌；不计自摸。'],
-  ['三色三节高', 8, '由三种花色的三副依次递增一位序数的刻子（包括杠）组成。'],
-  ['推不倒', 8, '由牌面图形没有上下区别的牌组成的和牌。包括饼子牌1234589、条子牌245689、白板等，由其中牌的顺子、刻子、对子、将牌组成。不计缺一门分。'],
-  ['大于五', 12, '由序数牌6至9的顺子、刻子（包括杠）和将牌组成；不计无字。'],
-  ['小于五', 12, '由序数牌1~4的顺子、刻子、将牌组成的和牌。不计无字。'],
-  ['全不靠', 12, '由三种花色按147、258、369不能错位的单张序数牌，加东南西北中发白中的单张牌，共14张且无将牌组成；不计五门齐、不求人、单钓将。'],
-  ['组合龙', 12, '和牌中含有三种花色按147、258、369不能错位排列的九张序数牌。'],
-  ['三风刻', 12, '和牌中有三副风牌刻子（包括杠）；圈风刻、门风刻可另行加计。'],
-  ['清龙', 16, '和牌中有同一种花色123、456、789相连的九张序数牌。'],
-  ['一色三步高', 16, '和牌中有一种花色的三副依次递增一位或两位序数的顺子。'],
-  ['三暗刻', 16, '和牌时，手中有3副暗刻。'],
-  ['三同刻', 16, '和牌中有三副序数相同的刻子（包括杠）。'],
-  ['全带五', 16, '每副牌和将牌都含有5的序数牌；不计断幺。'],
-  ['三色双龙会', 16, '由两种花色各一副123和789的顺子、另一种花色的5作将牌组成；不计喜相逢、老少副、无字、平和。'],
-  ['清一色', 24, '由一种花色的序数牌的顺子、刻子（杠）、将牌组成的和牌。不计无字分。'],
-  ['七对', 24, '由七副对子组成；不计不求人、单钓将。'],
-  ['一色三节高', 24, '和牌中有一种花色的三副依次递增一位序数的刻子（包括杠）；不计一色三同顺。'],
-  ['七星不靠', 24, '由七张单张的东南西北中发白，加三种花色按147、258、369中的七张序数牌组成，且没有将牌；不计五门齐、不求人、单钓将。'],
-  ['全大', 24, '由序数牌7、8、9的顺子、刻子（包括杠）和将牌组成；不计无字。'],
-  ['全小', 24, '由序数牌1、2、3的顺子、刻子（包括杠）和将牌组成；不计无字。'],
-  ['全中', 24, '由序数牌456组成的顺子、刻子（杠）、将牌的和牌。不计断幺分。'],
-  ['一色三同顺', 24, '和牌中有一种花色的三副序数相同的顺子；不计一色三节高。'],
-  ['全双刻', 24, '由2、4、6、8序数牌的刻子（包括杠）和将牌组成；不计碰碰和、断幺。'],
-  ['混幺九', 32, '由字牌和序数牌一、九的刻子（包括杠）和将牌组成；不计碰碰和。'],
-  ['三杠', 32, '和牌中有三副杠。'],
-  ['一色四步高', 32, '和牌中有一种花色的四副依次递增一位或两位序数的顺子。'],
-  ['一色四节高', 48, '和牌中有一种花色的四副依次递增一位序数的刻子（包括杠）；不另计一色三节高、碰碰和。'],
-  ['一色四同顺', 48, '和牌中有一种花色的四副序数相同的顺子；不另计一色三同顺、一般高、四归一。'],
-  ['小三元', 64, '和牌中有箭牌的两副刻子（包括杠），另一种箭牌作将牌；不计箭刻。'],
-  ['四暗刻', 64, '由四副暗刻（包括暗杠）和将牌组成；不计门前清、碰碰和。'],
-  ['字一色', 64, '全部由字牌的刻子（包括杠）和将牌组成；不计碰碰和。'],
-  ['小四喜', 64, '和牌中有风牌的三副刻子（包括杠），另一种风牌作将牌；圈风刻、门风刻可另行加计；不计三风刻。'],
-  ['清幺九', 64, '由序数牌一、九刻子组成的和牌。不计碰碰和、双同刻、无字分。'],
-  ['一色双龙会', 64, '由一种花色的两副123、两副789顺子，以5作将牌组成；不计清一色、七对、平和。'],
-  ['十三幺', 88, '由1万、9万、1条、9条、1饼、9饼，东南西北中发白各一张，再有其中任何一张相同的牌作将组成的和牌。不计五门齐、不求人、单钓分。'],
-  ['大三元', 88, '和牌中，有中发白3副刻子。不计箭刻分。'],
-  ['绿一色', 88, '由23468条及发字中的任何牌组成的顺子、刻子、将的和牌。不计混一色。如无发字组成的和牌，可计清一色。'],
-  ['四杠', 88, '由四副杠和将牌组成；不计杠、碰碰和，圈风刻、门风刻、箭刻、幺九刻均可另行加计。'],
-  ['大四喜', 88, '由四副风牌刻子（包括杠）组成的和牌；不计圈风刻、门风刻、三风刻、碰碰和。'],
-  ['九莲宝灯', 88, '由一种花色按1112345678999组成的特定牌型，见同花色任何一张序数牌即成和牌；不计清一色。'],
-  ['连七对', 88, '由一种花色序数相连的七个对子组成；不计清一色、不求人、单钓将。'],
+  ['一般高', 1, '同一花色的两副序数相同的顺子；可复计，受套算一次原则约束。'],
+  ['喜相逢', 1, '两种不同花色的两副序数相同的顺子；可复计，受套算一次原则约束。'],
+  ['连六', 1, '同花色六张序数相连的两副顺子（123456 或 456789）；可复计，受套算一次原则约束。'],
+  ['老少副', 1, '同花色的 123 与 789 两副顺子；可复计，受套算一次原则约束。'],
+  ['幺九刻', 1, '一、九序数牌或字牌组成的刻子（含杠），每副 1 番；不计场合见幺九刻细则。'],
+  ['明杠', 1, '直杠或加杠；杠系列按杠数只取一个番种。'],
+  ['缺一门', 1, '和牌中序数牌只有两种花色；推不倒时不计。'],
+  ['无字', 1, '和牌中没有字牌。'],
+  [WAIT_EDGE, 1, '严格独听，且和牌张只能作 123 的 3 或 789 的 7。'],
+  [WAIT_CLOSED, 1, '严格独听，且和牌张只能作顺子中间那张。'],
+  [WAIT_SINGLE, 1, '严格独听，且和牌张只能作将牌。'],
+  ['自摸', 1, '自己摸进牌成和。'],
+  ['花牌', 1, '每花 1 番；不计入起和番，和牌后才计分；补花成和计自摸，不计杠上开花。'],
+  ['箭刻', 2, '中/发/白刻子（含杠）仅一副；这副刻子不计幺九刻。'],
+  ['圈风刻', 2, '与圈风相同的风牌刻子（含杠）；这副刻子不计幺九刻。'],
+  ['门风刻', 2, '与本家门风相同的风牌刻子（含杠）；这副刻子不计幺九刻。'],
+  ['门前清', 2, '未吃碰明杠，和他家打出的牌成和。'],
+  ['平和', 2, '四副顺子加序数牌作将（字牌作将不算）；不计无字。'],
+  ['四归一', 2, '4 张相同的牌归于一家的顺子/刻子/对子/将牌（不含杠），每种计 1 次。'],
+  ['双同刻', 2, '两种花色序数相同的两副刻子；可复计；三同刻成立时不计。'],
+  ['双暗刻', 2, '两副暗刻；杠系列成立时按杠与暗刻系列规则处理。'],
+  ['暗杠', 2, '一副暗杠；杠系列按杠数只取一个番种。'],
+  ['断幺', 2, '和牌中没有一、九及字牌；不计无字。'],
+  ['全带幺', 4, '每副牌及将牌都含一、九序数牌或字牌。'],
+  ['不求人', 4, '未吃碰明杠且自摸成和；不计自摸。'],
+  ['双明杠', 4, '两副明杠；杠系列按杠数只取一个番种。'],
+  ['和绝张', 4, '和牌张在场上（弃牌河与全部副露）已亮明 3 张；抢杠和时不计。'],
+  ['明暗杠', 5, '一副明杠加一副暗杠；杠系列按杠数只取一个番种。'],
+  ['碰碰和', 6, '四副刻子（含杠）加将牌。'],
+  ['混一色', 6, '一种花色序数牌加字牌。'],
+  ['三色三步高', 6, '三种花色各一副顺子，起点依次递增 1（不支持递增 2）。'],
+  ['五门齐', 6, '万、筒、条、风、箭五门齐全。'],
+  ['全求人', 6, '四副牌全靠吃碰明杠，且单钓和他人打出的牌；不计独听・单钓。'],
+  ['双暗杠', 6, '两副暗杠；杠系列按杠数只取一个番种。'],
+  ['双箭刻', 6, '两副箭刻且将牌不是第三种箭牌；不计箭刻，这两副刻子不计幺九刻。'],
+  ['花龙', 8, '三种花色各一副 123 / 456 / 789 的顺子。'],
+  ['推不倒', 8, '全部由中心对称牌面组成（筒 1234589、条 245689、白板）；不计缺一门。'],
+  ['三色三同顺', 8, '三种花色序数相同的三副顺子；不计喜相逢。'],
+  ['三色三节高', 8, '三种花色各一副刻子（含杠），序号依次递增 1。'],
+  ['无番和', 8, '除花牌外数不出任何番种。'],
+  ['妙手回春', 8, '摸牌墙最后一张牌成和；不计自摸。'],
+  ['海底捞月', 8, '和牌墙摸完后打出的最后一张牌。'],
+  ['杠上开花', 8, '开杠后补张成和；不计自摸。'],
+  ['抢杠和', 8, '和他人加杠的那张牌；不计和绝张。'],
+  ['全不靠', 12, '三种花色 147/258/369 不可错位的单张加字牌，共 14 张无将；不计五门齐；点和不计门前清，自摸不计不求人。'],
+  ['组合龙', 12, '含三种花色 147/258/369 不可错位的九张序数牌。'],
+  ['大于五', 12, '只由 6–9 的序数牌组成；不计无字。'],
+  ['小于五', 12, '只由 1–4 的序数牌组成；不计无字。'],
+  ['三风刻', 12, '三副风牌刻子且将牌不是第四种风牌；这三副刻子不计幺九刻。'],
+  ['清龙', 16, '同花色 123、456、789 三副顺子；不计连六、老少副。'],
+  ['三色双龙会', 16, '两种花色各一副 123 与 789，第三种花色的 5 作将；不计平和、老少副、喜相逢、无字。'],
+  ['一色三步高', 16, '同花色三副顺子起点依次递增 1。'],
+  ['一色三连环', 16, '同花色三副顺子起点依次递增 2；与一色三步高互斥，优先计步高。'],
+  ['全带五', 16, '每副牌及将牌都含 5；不计断幺、无字。'],
+  ['三同刻', 16, '三种花色序数相同的三副刻子（含杠）；不计双同刻。'],
+  ['三暗刻', 16, '三副暗刻（含暗杠）。'],
+  ['七对', 24, '七个对子；点和不计门前清，自摸不计不求人；不存在独听・单钓。'],
+  ['七星不靠', 24, '七张字牌加三种花色 147/258/369 中任意七张序数牌，无将；不计全不靠、五门齐；点和不计门前清，自摸不计不求人。'],
+  ['全双刻', 24, '只由 2/4/6/8 的刻子与将组成（不接受七对）；不计碰碰和、断幺、无字。'],
+  ['清一色', 24, '只由一种花色序数牌组成；不计无字。'],
+  ['一色三同顺', 24, '同花色三副序数相同的顺子；不计一色三节高、一般高。'],
+  ['一色三节高', 24, '同花色三副刻子序号依次递增 1；不计一色三同顺。'],
+  ['全大', 24, '只由 7/8/9 组成；不计大于五、无字。'],
+  ['全中', 24, '只由 4/5/6 组成；不计断幺、无字。'],
+  ['全小', 24, '只由 1/2/3 组成；不计小于五、无字。'],
+  ['一色四步高', 32, '同花色四副顺子起点依次递增 1；不计一色三步高、连六。'],
+  ['一色四连环', 32, '同花色四副顺子起点依次递增 2；不计一色三连环、老少副。'],
+  ['三杠', 32, '三副杠；杠系列与暗刻系列各取一个番种。'],
+  ['混幺九', 32, '一、九序数牌加字牌；不计碰碰和、全带幺、幺九刻。'],
+  ['一色四同顺', 48, '同花色四副序数相同的顺子；不计一色三同顺、一色三节高、七对、四归一、一般高。'],
+  ['一色四节高', 48, '同花色四副刻子序号依次递增 1；不计一色三同顺、一色三节高、碰碰和。'],
+  ['清幺九', 64, '只由 1/9 序数牌组成；不计混幺九、碰碰和、全带幺、双同刻、幺九刻、无字。'],
+  ['小四喜', 64, '三副风牌刻子加第四种风牌作将；不计三风刻；这三副刻子不计幺九刻，圈风刻、门风刻可另计。'],
+  ['小三元', 64, '两副箭刻加第三种箭牌作将；不计双箭刻、箭刻；这两副刻子不计幺九刻。'],
+  ['字一色', 64, '全部字牌；不计混幺九、碰碰和、全带幺、幺九刻。'],
+  ['四暗刻', 64, '四副暗刻（含暗杠）；不计碰碰和；点和不计门前清，自摸不计不求人。'],
+  ['一色双龙会', 64, '同花色两副 123、两副 789 加该花色 5 作将；不计七对、清一色、平和、一般高、老少副、无字。'],
+  ['大四喜', 88, '四副风牌刻子；不计三风刻、碰碰和、圈风刻、门风刻、幺九刻。'],
+  ['大三元', 88, '中发白三副刻子；不计双箭刻、箭刻；这三副刻子不计幺九刻。'],
+  ['绿一色', 88, '只由 23468 条加发组成；不计混一色（无发可计清一色）。'],
+  ['九莲宝灯', 88, '同花色 1112345678999 加该花色任意一张；不计清一色、无字；减计 1 个幺九刻；点和不计门前清，自摸不计不求人。'],
+  ['四杠', 88, '四副杠；不计碰碰和、独听・单钓；暗刻系列另计。'],
+  ['连七对', 88, '同花色七个连续对子；不计七对、清一色、无字、独听・单钓；点和不计门前清，自摸不计不求人。'],
+  ['十三幺', 88, '十三种幺九牌各一张加其中一种成对；不计混幺九、五门齐；点和不计门前清，自摸不计不求人。'],
+  ['天和', 8, '私货番（默认关闭）：庄家起手补花后直接成和；不计不求人、自摸及独听三类。'],
+  ['地和', 8, '私货番（默认关闭）：闲家和庄家本局打出的第一张牌；不计门前清、不求人。'],
+  ['人和', 8, '私货番（默认关闭）：闲家尚未摸牌即和牌，或首次摸牌即自摸成和；不计门前清、不求人，自摸成和时不计自摸。'],
 ];
 
 export const FAN_CATALOG = Object.freeze(
@@ -99,44 +111,68 @@ const FAN_VALUE = Object.create(null);
 const FAN_ORDER = Object.create(null);
 FAN_CATALOG.forEach((f, i) => { FAN_VALUE[f.name] = f.value; FAN_ORDER[f.name] = i; });
 
-/* ---------- 不计 / 不另计（只列 docs/rules-fans.md 明确写出的条款） ---------- */
+/* ---------- 3.1-1 整体不计：左侧番种成立时，右侧番种整条删除（逐条照 §2「不计」列） ---------- */
 const SUPPRESS = {
-  '全求人': ['单钓将'],
+  '平和': ['无字'],
+  '不求人': ['自摸'],
+  '双箭刻': ['箭刻'],
+  '全求人': [WAIT_SINGLE],
+  '三色三同顺': ['喜相逢'],
   '抢杠和': ['和绝张'],
   '杠上开花': ['自摸'],
   '妙手回春': ['自摸'],
   '推不倒': ['缺一门'],
+  '全不靠': ['五门齐'],
   '大于五': ['无字'],
   '小于五': ['无字'],
-  '全不靠': ['五门齐', '不求人', '单钓将'],
-  '全带五': ['断幺'],
-  '三色双龙会': ['喜相逢', '老少副', '无字', '平和'],
+  '清龙': ['连六', '老少副'],
+  '三色双龙会': ['平和', '老少副', '喜相逢', '无字'],
+  '一色三步高': ['一色三连环'],
+  '全带五': ['断幺', '无字'],
+  '三同刻': ['双同刻'],
+  '七星不靠': ['全不靠', '五门齐'],
+  '全双刻': ['碰碰和', '断幺', '无字'],
   '清一色': ['无字'],
-  '七对': ['不求人', '单钓将'],
+  '一色三同顺': ['一色三节高', '一般高'],
   '一色三节高': ['一色三同顺'],
-  '七星不靠': ['五门齐', '不求人', '单钓将'],
-  '全大': ['无字'],
-  '全小': ['无字'],
-  '全中': ['断幺'],
-  '一色三同顺': ['一色三节高'],
-  '全双刻': ['碰碰和', '断幺'],
-  '混幺九': ['碰碰和'],
-  '一色四节高': ['一色三节高', '碰碰和'],
-  '一色四同顺': ['一色三同顺', '一般高', '四归一'],
-  '小三元': ['箭刻', '双箭刻'],
-  '四暗刻': ['门前清', '碰碰和'],
-  '字一色': ['碰碰和'],
+  '全大': ['大于五', '无字'],
+  '全中': ['断幺', '无字'],
+  '全小': ['小于五', '无字'],
+  '一色四步高': ['一色三步高', '一色四连环', '连六'],
+  '一色四连环': ['一色三连环', '老少副'],
+  '混幺九': ['碰碰和', '全带幺', '幺九刻'],
+  '一色四同顺': ['一色三同顺', '一色三节高', '七对', '四归一', '一般高'],
+  '一色四节高': ['一色三同顺', '一色三节高', '碰碰和'],
+  '清幺九': ['混幺九', '碰碰和', '全带幺', '双同刻', '幺九刻', '无字'],
   '小四喜': ['三风刻'],
-  '清幺九': ['碰碰和', '双同刻', '无字', '混幺九'],
-  '一色双龙会': ['清一色', '七对', '平和'],
-  '十三幺': ['五门齐', '不求人', '单钓将'],
-  '大三元': ['箭刻', '双箭刻'],
+  '小三元': ['双箭刻', '箭刻'],
+  '字一色': ['混幺九', '碰碰和', '全带幺', '幺九刻'],
+  '四暗刻': ['碰碰和'],
+  '一色双龙会': ['七对', '清一色', '平和', '一般高', '老少副', '无字'],
+  '大四喜': ['三风刻', '碰碰和', '圈风刻', '门风刻', '幺九刻'],
+  '大三元': ['双箭刻', '箭刻'],
   '绿一色': ['混一色'],
-  '四杠': ['明杠', '暗杠', '双明杠', '双暗杠', '明暗杠', '三杠', '碰碰和'],
-  '大四喜': ['圈风刻', '门风刻', '三风刻', '碰碰和'],
-  '九莲宝灯': ['清一色'],
-  '连七对': ['清一色', '不求人', '单钓将'],
+  '九莲宝灯': ['清一色', '无字'],
+  '四杠': ['碰碰和', WAIT_SINGLE],
+  '连七对': ['七对', '清一色', '无字', WAIT_SINGLE],
+  '十三幺': ['混幺九', '五门齐'],
 };
+
+/* ---------- 3.1-2 按和牌方式不计 ---------- */
+const MODE_FANS = ['七对', '七星不靠', '全不靠', '十三幺', '连七对', '九莲宝灯', '四暗刻'];
+
+/* ---------- §8 私货番：天和 / 地和 / 人和 ---------- */
+const BLESSING_FANS = { tian: '天和', di: '地和', ren: '人和' };
+const BLESSING_SUPPRESS = {
+  tian: [WAIT_EDGE, WAIT_CLOSED, WAIT_SINGLE, '不求人', '自摸', '门前清'],
+  di: ['不求人', '门前清'],
+  ren: ['不求人', '门前清', '自摸'],
+};
+
+/* ---------- 顺子番分组（§3.2 / §3.5） ---------- */
+const SMALL_CHOW_FANS = ['一般高', '喜相逢', '连六', '老少副'];   // 类型优先级从高到低
+const THREE_CHOW_FANS = ['清龙', '一色三同顺', '一色三节高', '一色三步高', '一色三连环', '花龙', '三色三同顺', '三色三节高', '三色三步高'];
+const FOUR_CHOW_FANS = ['一色双龙会', '三色双龙会', '一色四同顺', '一色四步高', '一色四连环'];
 
 /* ---------- 基础工具 ---------- */
 const isSuitedKind = (k) => k[0] !== 'z';
@@ -202,7 +238,6 @@ function computeComp(allCounts) {
       if (!(r % 2 === 0)) allEven = false;
     }
     if (!(meta.honor || meta.terminal)) allTermHonor = false;
-    if (!(meta.honor || meta.terminal)) { /* allTermHonor already false above for suited non-terminal */ }
     if (meta.honor || !meta.terminal) allTerminalsOnly = false;
     if (!meta.honor) allHonors = false;
     if (!meta.reversible) reversible = false;
@@ -221,14 +256,13 @@ function computeComp(allCounts) {
   };
 }
 
-/* ---------- 辅助：和牌张是否“单钓”（只有这一种牌能成和） ---------- */
+/* ---------- 辅助：严格独听（§4）——整手牌形式上只听一种牌 ---------- */
 function computeSoleWait(before, meldCount, winKind) {
-  const H = before.slice();
   const winIdx = KIDX[winKind];
-  // 全不靠型：13 张已全是候选单张且互不相同 ⇒ 听至少三种牌，不可能是单钓
-  if (meldCount === 0 && knittedDistinct(H) >= 13) return false;
+  const H = before.slice();
   for (let i = 0; i < 34; i++) {
-    if (i === winIdx || H[i] >= 4) continue;
+    if (i === winIdx) continue;
+    // 已用满 4 张、形式上仍在听的牌也算多面听，不跳过
     H[i]++;
     let ok = isStdComplete(H, meldCount);
     if (!ok && meldCount === 0) ok = isSevenPairsCounts(H) || isThirteenCounts(H) || knittedDistinct(H) >= 14;
@@ -246,6 +280,20 @@ function knittedDistinct(counts) {
     if (d > best) best = d;
   }
   return best;
+}
+// 14 张（无副露）里是否含三种花色 147/258/369 不可错位的九张序数牌
+function knittedNinePresent(counts) {
+  const suits = ['m', 'p', 's'];
+  for (const perm of KNITTED_PERMS) {
+    let ok = true;
+    for (let si = 0; si < 3 && ok; si++) {
+      for (const r of KNITTED_GROUPS[perm[si]]) {
+        if (counts[KIDX[suits[si] + r]] < 1) { ok = false; break; }
+      }
+    }
+    if (ok) return true;
+  }
+  return false;
 }
 function knittedAllowed(kind, perm) {
   if (kind[0] === 'z') return true;
@@ -427,6 +475,7 @@ export function calculateFan(input) {
     roundWind: Number.isInteger(c0.roundWind) ? c0.roundWind : 0,
     isLastTile: !!c0.isLastTile, isLastDiscard: !!c0.isLastDiscard, isLastDraw: !!c0.isLastDraw,
     isKongBloom: !!c0.isKongBloom, isRobbingKong: !!c0.isRobbingKong,
+    blessing: (c0.blessing === 'tian' || c0.blessing === 'di' || c0.blessing === 'ren') ? c0.blessing : null,
   };
   let flowerFan = 0;
   if (flowers !== undefined && flowers !== null) {
@@ -483,7 +532,7 @@ export function calculateFan(input) {
   const decomps = buildDecompositions(full, meldSets, aux, ctx);
   if (!decomps.length) return fail('手牌无法组成合法和牌牌型（四组面子加一对将，或七对、十三幺、全不靠、组合龙、七星不靠等特殊牌型）', flowerFan);
   const scored = decomps.map((D, i) => { const r = evaluateD(D, ctx, aux); r._i = i; return r; });
-  scored.sort((a, b) => (b.total - a.total) || (a._i - b._i));
+  scored.sort((a, b) => (b.total - a.total) || comparePref(a._pref, b._pref) || (a._i - b._i));
   const best = scored[0];
   const alternatives = scored.slice(1, 6).map((r) => ({ total: r.total, fans: r.fans, decomposition: r.decomposition }));
   return { valid: true, reason: '', total: best.total, flowerFan, fans: best.fans, decomposition: best.decomposition, alternatives };
@@ -504,6 +553,10 @@ function makeHits() {
   };
 }
 
+function addOnce(hits, name, tiles) {
+  if (!hits.map.has(name)) hits.add(name, tiles);
+}
+
 function addContext(hits, ctx, openMelds) {
   if (ctx.selfDraw) hits.add('自摸');
   if (ctx.isKongBloom) hits.add('杠上开花');
@@ -512,6 +565,8 @@ function addContext(hits, ctx, openMelds) {
   if (ctx.isLastTile) hits.add('和绝张');
   if (ctx.isRobbingKong) hits.add('抢杠和');
   if (openMelds === 0) { if (ctx.selfDraw) hits.add('不求人'); else hits.add('门前清'); }
+  const bf = ctx.blessing ? BLESSING_FANS[ctx.blessing] : null;
+  if (bf) hits.add(bf);
 }
 
 function addComposition(hits, comp) {
@@ -539,6 +594,105 @@ function forEachTriple(arr, fn) {
 }
 const flatTiles = (...sets) => sets.flatMap((s) => s.tiles);
 
+/* ---------- 一般高 / 喜相逢 / 连六 / 老少副：套算一次（§3.5） ---------- */
+function chowPairMatches(type, a, b) {
+  if (type === '一般高') return a.suit === b.suit && a.start === b.start;
+  if (type === '喜相逢') return a.suit !== b.suit && a.start === b.start;
+  if (type === '连六') return a.suit === b.suit && Math.abs(a.start - b.start) === 3;
+  if (type === '老少副') return a.suit === b.suit && ((a.start === 1 && b.start === 7) || (a.start === 7 && b.start === 1));
+  return false;
+}
+
+// 每多计一个，至少用上一副尚未参与过组合的顺子（套算一次）
+function canOrderMasks(masks) {
+  function rec(rest, used) {
+    if (!rest.length) return true;
+    for (let i = 0; i < rest.length; i++) {
+      const m = rest[i];
+      if ((m & ~used) === 0) continue;
+      const next = rest.slice(0, i).concat(rest.slice(i + 1));
+      if (rec(next, used | m)) return true;
+    }
+    return false;
+  }
+  return rec(masks, 0);
+}
+
+// 同一类型的所有「两两不相交的顺子对」组合（同一副顺子不得参与两个同类型番），含空组合
+function matchingsOfPairs(pairs) {
+  const out = [[]];
+  const cur = [];
+  const rec = (start, usedMask) => {
+    for (let k = start; k < pairs.length; k++) {
+      const p = pairs[k];
+      if (p.mask & usedMask) continue;
+      cur.push(p);
+      out.push(cur.slice());
+      rec(k + 1, usedMask | p.mask);
+      cur.pop();
+    }
+  };
+  rec(0, 0);
+  return out;
+}
+
+function addSmallChowFans(hits, chows) {
+  if (chows.length < 2) return;
+  const present = hits.map;
+  // 整体不计：已被已成立番种排除的类型不参与选择
+  const blocked = new Set();
+  for (const name of present.keys()) {
+    const sup = SUPPRESS[name];
+    if (sup) for (const t of sup) blocked.add(t);
+  }
+  // 上限：存在四副顺子番 → 一个都不计；存在三副顺子番 → 合计最多 1 个；否则 顺子数 − 1
+  const hasFour = FOUR_CHOW_FANS.some((n) => present.has(n));
+  const hasThree = THREE_CHOW_FANS.some((n) => present.has(n));
+  const limit = hasFour ? 0 : hasThree ? 1 : Math.min(chows.length - 1, 3);
+  if (limit <= 0) return;
+  const groups = [];
+  for (const type of SMALL_CHOW_FANS) {
+    if (blocked.has(type)) continue;
+    const pairs = [];
+    for (let i = 0; i < chows.length; i++) for (let j = i + 1; j < chows.length; j++) {
+      if (chowPairMatches(type, chows[i], chows[j])) pairs.push({ type, i, j, mask: (1 << i) | (1 << j) });
+    }
+    if (!pairs.length) continue;
+    groups.push({ type, options: matchingsOfPairs(pairs) });
+  }
+  if (!groups.length) return;
+  let best = null;
+  const chosen = [];
+  // 择优：先比总个数（最多者胜），再比各类型次数字典序 一般高 ＞ 喜相逢 ＞ 连六 ＞ 老少副
+  const scoreOf = (items) => {
+    const s = [items.length];
+    for (const t of SMALL_CHOW_FANS) s.push(items.filter((c) => c.type === t).length);
+    return s;
+  };
+  const isBetter = (a, b) => {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+    return false;
+  };
+  const rec = (idx) => {
+    if (idx === groups.length) {
+      if (!chosen.length || chosen.length > limit) return;
+      if (!canOrderMasks(chosen.map((c) => c.mask))) return;
+      const sc = scoreOf(chosen);
+      if (!best || isBetter(sc, best.score)) best = { score: sc, items: chosen.slice() };
+      return;
+    }
+    for (const opt of groups[idx].options) {
+      const before = chosen.length;
+      for (const p of opt) chosen.push(p);
+      rec(idx + 1);
+      chosen.length = before;
+    }
+  };
+  rec(0);
+  if (!best) return;
+  for (const item of best.items) hits.add(item.type, flatTiles(chows[item.i], chows[item.j]));
+}
+
 function evaluateStandard(D, ctx, aux, hits) {
   const sets = D.sets;
   const pair = D.pair;
@@ -563,55 +717,93 @@ function evaluateStandard(D, ctx, aux, hits) {
   // 清幺九：四副面子全是一、九序数牌的刻子或杠，将牌为一、九或字牌
   if (allPungs && pungs.every((s) => isTerminalKind(s.kind)) && isTermOrHonor(pair.kind)) hits.add('清幺九', aux.allTiles);
 
-  // 刻子相关
-  const suitedPungs = pungs.filter((s) => isSuitedKind(s.kind));
-  for (const s of pungs) if (isTermOrHonor(s.kind)) hits.add('幺九刻', s.tiles);
+  // 九莲宝灯（幺九刻要减计 1 个，先判定）
+  let nineGates = false;
+  if (D.meldCount === 0 && comp.suits.size === 1 && !comp.hasHonor) {
+    const su = Array.from(comp.suits)[0];
+    const cnt = (r) => aux.counts[KIDX[su + r]];
+    nineGates = cnt(1) >= 3 && cnt(9) >= 3 && [2, 3, 4, 5, 6, 7, 8].every((r) => cnt(r) >= 1);
+  }
+
+  // 三元 / 四喜 / 三风刻 互斥（§6）
+  const dragonPungs = pungs.filter((s) => isDragonKind(s.kind));
+  const windPungs = pungs.filter((s) => isWindKind(s.kind));
+  if (dragonPungs.length === 1) hits.add('箭刻', dragonPungs[0].tiles);
+  else if (dragonPungs.length === 2) {
+    if (isDragonKind(pair.kind) && !dragonPungs.some((s) => s.kind === pair.kind)) hits.add('小三元', [...flatTiles(...dragonPungs), ...pair.tiles]);
+    else hits.add('双箭刻', flatTiles(...dragonPungs));
+  } else if (dragonPungs.length === 3) hits.add('大三元', flatTiles(...dragonPungs));
+  if (windPungs.length === 4) hits.add('大四喜', flatTiles(...windPungs));
+  const windPairFourth = windPungs.length === 3 && isWindKind(pair.kind) && !windPungs.some((s) => s.kind === pair.kind);
+  if (windPairFourth) hits.add('小四喜', [...flatTiles(...windPungs), ...pair.tiles]);
+  if (windPungs.length === 3 && !windPairFourth) hits.add('三风刻', flatTiles(...windPungs));
+
+  // 圈风刻 / 门风刻
   const roundKind = 'z' + (ctx.roundWind + 1);
   const seatKind = 'z' + (ctx.seatWind + 1);
   for (const s of pungs) {
     if (s.kind === roundKind) hits.add('圈风刻', s.tiles);
     if (s.kind === seatKind) hits.add('门风刻', s.tiles);
   }
+
+  // 幺九刻（§5）：整体不计 + 按牌组局部不计 + 九莲宝灯减计 1 个
+  const zeroWaiji = hits.map.has('字一色') || hits.map.has('清幺九') || hits.map.has('混幺九');
+  if (!zeroWaiji) {
+    const waiji = [];
+    for (const s of pungs) {
+      if (!isTermOrHonor(s.kind)) continue;
+      if (isDragonKind(s.kind)) continue;                              // 箭刻 / 双箭刻 / 小三元 / 大三元 的刻子
+      if (s.kind === roundKind || s.kind === seatKind) continue;       // 圈风刻 / 门风刻 的那一副风刻
+      if (windPungs.length >= 3) continue;                             // 三风刻 / 小四喜 / 大四喜 的刻子
+      waiji.push(s);
+    }
+    if (nineGates && waiji.length) waiji.pop();
+    if (waiji.length) hits.add('幺九刻', flatTiles(...waiji), waiji.length);
+  }
+
+  // 刻子相关：双同刻逐对计；三同刻 / 三色三节高 / 一色三节高 / 一色四节高 每个最多计一次
+  const suitedPungs = pungs.filter((s) => isSuitedKind(s.kind));
   forEachPair(suitedPungs, (a, b) => {
     if (a.kind[0] !== b.kind[0] && rankOfKind(a.kind) === rankOfKind(b.kind)) hits.add('双同刻', flatTiles(a, b));
   });
   forEachTriple(suitedPungs, (a, b, c) => {
     const ranks = [rankOfKind(a.kind), rankOfKind(b.kind), rankOfKind(c.kind)].sort(ascending);
     const suits = new Set([a.kind[0], b.kind[0], c.kind[0]]);
-    if (ranks[0] === ranks[2]) hits.add('三同刻', flatTiles(a, b, c));
-    if (suits.size === 3 && ranks[1] === ranks[0] + 1 && ranks[2] === ranks[1] + 1) hits.add('三色三节高', flatTiles(a, b, c));
-    if (suits.size === 1 && ranks[1] === ranks[0] + 1 && ranks[2] === ranks[1] + 1) hits.add('一色三节高', flatTiles(a, b, c));
+    if (suits.size === 3 && ranks[0] === ranks[2]) addOnce(hits, '三同刻', flatTiles(a, b, c));
+    if (suits.size === 3 && ranks[1] === ranks[0] + 1 && ranks[2] === ranks[1] + 1) addOnce(hits, '三色三节高', flatTiles(a, b, c));
+    if (suits.size === 1 && ranks[1] === ranks[0] + 1 && ranks[2] === ranks[1] + 1) addOnce(hits, '一色三节高', flatTiles(a, b, c));
   });
   if (suitedPungs.length === 4) {
     const suits = new Set(suitedPungs.map((s) => s.kind[0]));
     const rs = suitedPungs.map((s) => rankOfKind(s.kind)).sort(ascending);
-    if (suits.size === 1 && rs[1] === rs[0] + 1 && rs[2] === rs[1] + 1 && rs[3] === rs[2] + 1) hits.add('一色四节高', flatTiles(...suitedPungs));
+    if (suits.size === 1 && rs[1] === rs[0] + 1 && rs[2] === rs[1] + 1 && rs[3] === rs[2] + 1) addOnce(hits, '一色四节高', flatTiles(...suitedPungs));
   }
-  // 顺子相关
-  forEachPair(chows, (a, b) => {
-    if (a.suit === b.suit && a.start === b.start) hits.add('一般高', flatTiles(a, b));
-    if (a.suit !== b.suit && a.start === b.start) hits.add('喜相逢', flatTiles(a, b));
-    if (a.suit === b.suit && Math.abs(a.start - b.start) === 3) hits.add('连六', flatTiles(a, b));
-    if (a.suit === b.suit && ((a.start === 1 && b.start === 7) || (a.start === 7 && b.start === 1))) hits.add('老少副', flatTiles(a, b));
-  });
-  forEachTriple(chows, (a, b, c) => {
+
+  // 顺子相关：三副 / 四副顺子番，每个最多计一次（§3.3）
+  for (let i = 0; i < chows.length; i++) for (let j = i + 1; j < chows.length; j++) for (let k = j + 1; k < chows.length; k++) {
+    const a = chows[i], b = chows[j], c = chows[k];
     const starts = [a.start, b.start, c.start].sort(ascending);
     const suits = new Set([a.suit, b.suit, c.suit]);
-    if (suits.size === 1 && starts[0] === starts[2]) hits.add('一色三同顺', flatTiles(a, b, c));
-    if (suits.size === 3 && starts[0] === starts[2]) hits.add('三色三同顺', flatTiles(a, b, c));
-    if (suits.size === 3 && starts[0] === 1 && starts[1] === 4 && starts[2] === 7) hits.add('花龙', flatTiles(a, b, c));
-    if (suits.size === 1 && starts[0] === 1 && starts[1] === 4 && starts[2] === 7) hits.add('清龙', flatTiles(a, b, c));
-    const stepOk = (x, y) => { const d = y - x; return d === 1 || d === 2; };
-    if (suits.size === 1 && stepOk(starts[0], starts[1]) && stepOk(starts[1], starts[2])) hits.add('一色三步高', flatTiles(a, b, c));
-    if (suits.size === 3 && starts[1] === starts[0] + 1 && starts[2] === starts[1] + 1) hits.add('三色三步高', flatTiles(a, b, c));
-  });
+    const tiles = flatTiles(a, b, c);
+    if (suits.size === 1) {
+      if (starts[0] === starts[2]) addOnce(hits, '一色三同顺', tiles);
+      if (starts[0] === 1 && starts[1] === 4 && starts[2] === 7) addOnce(hits, '清龙', tiles);
+      if (starts[1] === starts[0] + 1 && starts[2] === starts[1] + 1) addOnce(hits, '一色三步高', tiles);
+      if (starts[1] === starts[0] + 2 && starts[2] === starts[1] + 2) addOnce(hits, '一色三连环', tiles);
+    } else if (suits.size === 3) {
+      if (starts[0] === starts[2]) addOnce(hits, '三色三同顺', tiles);
+      if (starts[0] === 1 && starts[1] === 4 && starts[2] === 7) addOnce(hits, '花龙', tiles);
+      if (starts[1] === starts[0] + 1 && starts[2] === starts[1] + 1) addOnce(hits, '三色三步高', tiles);
+    }
+  }
   if (chows.length === 4) {
     const sameSuit = chows.every((c) => c.suit === chows[0].suit);
     const starts = chows.map((c) => c.start).sort(ascending);
+    const tiles = flatTiles(...chows);
     if (sameSuit) {
-      const stepOk = (x, y) => { const d = y - x; return d === 1 || d === 2; };
-      if (stepOk(starts[0], starts[1]) && stepOk(starts[1], starts[2]) && stepOk(starts[2], starts[3])) hits.add('一色四步高', flatTiles(...chows));
-      if (starts[0] === starts[3]) hits.add('一色四同顺', flatTiles(...chows));
+      if (starts[1] === starts[0] + 1 && starts[2] === starts[1] + 1 && starts[3] === starts[2] + 1) addOnce(hits, '一色四步高', tiles);
+      if (starts[1] === starts[0] + 2 && starts[2] === starts[1] + 2 && starts[3] === starts[2] + 2) addOnce(hits, '一色四连环', tiles);
+      if (starts[0] === starts[3]) addOnce(hits, '一色四同顺', tiles);
     }
   }
   // 三色双龙会 / 一色双龙会
@@ -624,59 +816,48 @@ function evaluateStandard(D, ctx, aux, hits) {
     const ps = pair.kind[0];
     if (chows.every((c) => c.suit === ps) && chows.filter((c) => c.start === 1).length === 2 && chows.filter((c) => c.start === 7).length === 2) hits.add('一色双龙会', aux.allTiles);
   }
-  // 三元 / 四喜 / 三风刻
-  const dragonPungs = pungs.filter((s) => isDragonKind(s.kind));
-  const windPungs = pungs.filter((s) => isWindKind(s.kind));
-  // 箭刻 / 双箭刻 / 小三元 / 大三元 互斥：1 副计箭刻；恰 2 副计双箭刻（若另一箭牌作将则计小三元）；3 副计大三元
-  if (dragonPungs.length === 1) hits.add('箭刻', dragonPungs[0].tiles);
-  else if (dragonPungs.length === 2) {
-    if (isDragonKind(pair.kind) && !dragonPungs.some((s) => s.kind === pair.kind)) hits.add('小三元', [...flatTiles(...dragonPungs), ...pair.tiles]);
-    else hits.add('双箭刻', flatTiles(...dragonPungs));
-  } else if (dragonPungs.length === 3) hits.add('大三元', flatTiles(...dragonPungs));
-  if (windPungs.length === 4) hits.add('大四喜', flatTiles(...windPungs));
-  const windPairFourth = windPungs.length === 3 && isWindKind(pair.kind) && !windPungs.some((s) => s.kind === pair.kind);
-  if (windPairFourth) hits.add('小四喜', [...flatTiles(...windPungs), ...pair.tiles]);
-  if (windPungs.length === 3 && !windPairFourth) hits.add('三风刻', flatTiles(...windPungs));
-  // 暗刻
+
+  // 暗刻系列（§7）：暗杠计入暗刻；按暗刻总数 2 / 3 / 4 → 双暗刻 / 三暗刻 / 四暗刻
   const cp = pungs.filter((s) => s.concealed);
-  if (cp.length === 2) hits.add('双暗刻', flatTiles(...cp));
+  if (cp.length === 4) hits.add('四暗刻', flatTiles(...cp));
   else if (cp.length === 3) hits.add('三暗刻', flatTiles(...cp));
-  else if (cp.length === 4) hits.add('四暗刻', flatTiles(...cp));
-  // 杠
+  else if (cp.length === 2) hits.add('双暗刻', flatTiles(...cp));
+
+  // 杠系列（§7）：按杠数只取一个番种
   const nk = kongs.length;
   const openKongs = kongs.filter((s) => !s.concealed);
   const closedKongs = kongs.filter((s) => s.concealed);
   if (nk === 4) hits.add('四杠', flatTiles(...kongs));
-  else {
-    if (openKongs.length) hits.add('明杠', flatTiles(...openKongs), openKongs.length);
-    if (closedKongs.length) hits.add('暗杠', flatTiles(...closedKongs), closedKongs.length);
-    if (nk === 3) hits.add('三杠', flatTiles(...kongs));
-    else if (nk === 2) {
-      if (openKongs.length === 2) hits.add('双明杠', flatTiles(...kongs));
-      else if (closedKongs.length === 2) hits.add('双暗杠', flatTiles(...kongs));
-      else hits.add('明暗杠', flatTiles(...kongs));
-    }
+  else if (nk === 3) hits.add('三杠', flatTiles(...kongs));
+  else if (nk === 2) {
+    if (openKongs.length === 2) hits.add('双明杠', flatTiles(...kongs));
+    else if (closedKongs.length === 2) hits.add('双暗杠', flatTiles(...kongs));
+    else hits.add('明暗杠', flatTiles(...kongs));
+  } else if (nk === 1) {
+    if (closedKongs.length === 1) hits.add('暗杠', flatTiles(...kongs));
+    else hits.add('明杠', flatTiles(...kongs));
   }
-  // 四归一
+
+  // 四归一（每种计 1 次）
   for (const k of aux.kindsWith4) hits.add('四归一', aux.byKind.get(k));
-  // 九莲宝灯
-  if (D.meldCount === 0 && comp.suits.size === 1 && !comp.hasHonor) {
-    const su = Array.from(comp.suits)[0];
-    const c = (r) => aux.counts[KIDX[su + r]];
-    if (c(1) >= 3 && c(9) >= 3 && [2, 3, 4, 5, 6, 7, 8].every((r) => c(r) >= 1)) hits.add('九莲宝灯', aux.allTiles);
-  }
+  if (nineGates) hits.add('九莲宝灯', aux.allTiles);
   if (D.knitted) hits.add('组合龙', aux.allTiles);
   if (D.meldCount === 4 && D.openMelds === 4 && !ctx.selfDraw) hits.add('全求人', D.meldTiles);
-  // 和牌张：坎张 / 边张 / 单钓将
-  if (aux.soleWait) {
+
+  // 一般高 / 喜相逢 / 连六 / 老少副：套算一次（§3.5）
+  addSmallChowFans(hits, chows);
+
+  // 独听・边张 / 独听・嵌张 / 独听・单钓：严格独听（§4），互斥，优先级 边张 ＞ 嵌张 ＞ 单钓
+  // 组合龙基本型例外：按拆解中的和牌张角色判定，仍可计
+  if (aux.soleWait || D.knitted) {
     const wk = aux.winKind;
     const ws = wk[0], wr = rankOfKind(wk);
-    const canClosed = chows.some((c) => c.suit === ws && wr >= 2 && wr <= 8 && c.start === wr - 1);
     const canEdge = !isHonorKind(wk) && chows.some((c) => c.suit === ws && ((c.start === 1 && wr === 3) || (c.start === 7 && wr === 7)));
+    const canClosed = !isHonorKind(wk) && wr >= 2 && wr <= 8 && chows.some((c) => c.suit === ws && c.start === wr - 1);
     const canPair = pair.kind === wk;
-    if (canClosed) hits.add('坎张', [aux.winTileId]);
-    else if (canEdge) hits.add('边张', [aux.winTileId]);
-    else if (canPair) hits.add('单钓将', pair.tiles);
+    if (canEdge) hits.add(WAIT_EDGE, [aux.winTileId]);
+    else if (canClosed) hits.add(WAIT_CLOSED, [aux.winTileId]);
+    else if (canPair) hits.add(WAIT_SINGLE, pair.tiles);
   }
 }
 
@@ -693,16 +874,68 @@ function evaluateSevenPairs(D, ctx, aux, hits) {
   for (const k of aux.kindsWith4) hits.add('四归一', aux.byKind.get(k));
 }
 
+/* ---------- 不计规则应用 ----------
+ * 先求「最终保留的番种集合」，再由最终集合决定谁抑制谁：
+ * 例如 不求人 只有在最终仍被保留时才删 自摸；不求人本身被七对 / 十三幺 / 不靠 / 九莲宝灯 / 四暗刻
+ * 这类牌型强制抑制时，自摸照计。按「orig \ 抑制(当前保留集合)」迭代到不动点。 */
+function applySuppression(hits, ctx) {
+  const orig = Array.from(hits.map.keys());
+  const deletionsFor = (kept) => {
+    const del = new Set();
+    for (const name of kept) {
+      const sup = SUPPRESS[name];
+      if (sup) for (const t of sup) del.add(t);
+    }
+    if (MODE_FANS.some((n) => kept.has(n))) { del.add('门前清'); del.add('不求人'); }
+    const bs = ctx.blessing ? BLESSING_SUPPRESS[ctx.blessing] : null;
+    if (bs) for (const t of bs) del.add(t);
+    return del;
+  };
+  const sameSet = (a, b) => {
+    if (a.size !== b.size) return false;
+    for (const n of a) if (!b.has(n)) return false;
+    return true;
+  };
+  let kept = new Set(orig);
+  for (let round = 0; round < 12; round++) {
+    const del = deletionsFor(kept);
+    const next = new Set();
+    for (const n of orig) if (!del.has(n)) next.add(n);
+    if (sameSet(next, kept)) { kept = next; break; }
+    kept = next;
+  }
+  for (const n of Array.from(hits.map.keys())) if (!kept.has(n)) hits.map.delete(n);
+}
+
+/* ---------- 3.4 就高不就低：总分相同时的择一顺序 ---------- */
+function decompositionPref(D, hits) {
+  const has = (n) => hits.map.has(n);
+  return [
+    D.form === 'standard' ? 0 : D.form === 'seven-pairs' ? 1 : 2,          // 基本和牌型优先于七对计法
+    has('一色三同顺') ? 0 : has('一色三节高') ? 1 : 2,                      // 一色三同顺 优先 一色三节高
+    has('三同刻') ? 0 : has('三暗刻') ? 1 : 2,                              // 三同刻 优先 三暗刻
+    has('一色三步高') ? 0 : has('一色三连环') ? 1 : 2,                      // 一色三步高 优先 一色三连环
+    D.pair ? -rankOfKind(D.pair.kind) : 0,                                  // 将牌数值越大越好
+  ];
+}
+function comparePref(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
 function evaluateD(D, ctx, aux) {
   const hits = makeHits();
   if (D.form === 'standard') evaluateStandard(D, ctx, aux, hits);
   else if (D.form === 'seven-pairs') evaluateSevenPairs(D, ctx, aux, hits);
   else if (D.form === 'thirteen-orphans') { addContext(hits, ctx, 0); hits.add('十三幺', aux.allTiles); }
-  else { addContext(hits, ctx, 0); hits.add(D.form === 'greater-honors-knitted' ? '七星不靠' : '全不靠', aux.allTiles); }
-  for (const name of Array.from(hits.map.keys())) {
-    const sup = SUPPRESS[name];
-    if (sup) for (const t of sup) hits.map.delete(t);
+  else {
+    addContext(hits, ctx, 0);
+    hits.add(D.form === 'greater-honors-knitted' ? '七星不靠' : '全不靠', aux.allTiles);
+    // 雀渣「全不靠」牌例：手牌含 147/258/369 九张序数牌时，组合龙与全不靠同时计
+    if (knittedNinePresent(aux.counts)) hits.add('组合龙', aux.allTiles);
   }
+  applySuppression(hits, ctx);
+  const pref = decompositionPref(D, hits);
   if (hits.map.size === 0) hits.add('无番和', aux.allTiles);
   let total = 0;
   const fans = [];
@@ -711,7 +944,7 @@ function evaluateD(D, ctx, aux) {
     fans.push({ name: h.name, value: FAN_VALUE[h.name], count: h.count, tiles: Array.from(h.tiles).sort(ascending) });
   }
   fans.sort((a, b) => (b.value - a.value) || (FAN_ORDER[a.name] - FAN_ORDER[b.name]));
-  return { total, fans, decomposition: toPublic(D) };
+  return { total, fans, decomposition: toPublic(D), _pref: pref };
 }
 
 function toPublic(D) {

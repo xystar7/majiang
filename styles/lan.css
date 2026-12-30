@@ -1,0 +1,46 @@
+/* 局域网联机：大厅与联机对局顶栏的附加样式（牌桌沿用 game.css） */
+.page--lan { background: var(--paper); }
+.lan { display: grid; flex: 1; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; padding: 16px 20px; }
+.lan__col { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+.lan .panel { width: auto; padding: 18px 22px; }
+.lan .panel__title { margin-bottom: 12px; font-size: 16px; }
+.lan .form-row { margin-bottom: 12px; }
+.lan .panel__foot { margin-top: 12px; }
+.lan-join { margin-top: 18px; margin-bottom: 0; }
+.input--room { width: 140px; text-transform: uppercase; letter-spacing: 2px; }
+
+.lan-addrs { display: flex; flex-direction: column; gap: 6px; }
+.lan-addr { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper-3); font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; font-size: 14px; color: var(--green-900); word-break: break-all; }
+
+.lan-rooms__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.lan-rooms__head .panel__title { margin-bottom: 0; }
+.lan-list { display: flex; flex-direction: column; gap: 8px; }
+.lan-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-2); }
+.lan-item__main { flex: 1; min-width: 0; }
+.lan-item__title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.lan-item__meta { font-size: 12px; color: var(--ink-3); }
+
+.lan-roombox { display: flex; flex-direction: column; }
+.lan-room__meta { margin-bottom: 10px; font-size: 13px; color: var(--ink-2); }
+.lan-seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lan-seat { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-2); }
+.lan-seat.is-me { border-color: rgba(200, 55, 45, 0.5); background: var(--vermilion-100); }
+.lan-seat.is-empty { border-style: dashed; background: transparent; }
+.lan-seat__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--ink); }
+.lan-seat__meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.lan-tag { padding: 0 6px; border-radius: 999px; background: var(--paper-3); font-size: 12px; color: var(--ink-2); }
+.lan-tag.is-ready { background: var(--green-100); color: var(--green-800); }
+.lan-tag.is-host { background: var(--green-800); color: #FBF8F0; }
+.lan-tag.is-me { background: var(--vermilion); color: #FBF8F0; }
+.lan-room__totals { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+.lan-room__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.lan-room__note { font-size: 13px; color: var(--ink-2); }
+
+/* 联机对局：顶栏的房间标签、连接状态与提示条 */
+.lan-roomtag { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.lan-status { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--green-100); color: var(--green-800); font-size: 12px; white-space: nowrap; }
+.lan-status.is-off { background: var(--vermilion-100); color: var(--vermilion); }
+.lan-toast { position: absolute; top: 58px; left: 50%; z-index: 60; transform: translateX(-50%); max-width: 640px; padding: 8px 16px; border: 1px solid rgba(200, 55, 45, 0.35); border-radius: 999px; background: var(--paper-2); box-shadow: var(--shadow-2); font-size: 13px; color: var(--vermilion); }
+.lan-toast[hidden] { display: none; }
+.lan-loading { display: flex; align-items: center; justify-content: center; height: 100%; }
+.lan-waiting { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--ink-3); }

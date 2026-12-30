@@ -12,6 +12,7 @@ export function mountMenu(root, params, app) {
     h('h1', { class: 'home__title' }, '国标', h('em', { text: '麻将' })),
     h('div', { class: 'home__nav' },
       entry('开始对局', 'setup', true),
+      entry('局域网联机', 'lan-home'),
       entry('番数计算器', 'calculator'),
       entry('复盘记录', 'replay-list'))));
   return { destroy() {} };

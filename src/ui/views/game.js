@@ -36,17 +36,21 @@ function scoreTable(rows, ranked) {
 
 export function mountGame(root, params, app) {
   const takeover = params.mode === 'takeover';
-  const settings = takeover ? null : params.settings;
+  // 联机：牌局由服务器推进，params.adapter 是 src/ui/lan/game.js 的适配器
+  const lan = params.mode === 'lan' && !!params.adapter;
+  const settings = takeover || lan ? null : params.settings;
   // 人机思考时长：设置页可调，接管模式下回退到默认 3 秒
   const aiDelayMs = resolveAiDelay(settings);
-  const humanSeat = takeover
-    ? Math.max(0, params.log.options.seats.findIndex((seat) => seat.isHuman))
-    : 0;
+  const humanSeat = lan
+    ? params.seat
+    : takeover
+      ? Math.max(0, params.log.options.seats.findIndex((seat) => seat.isHuman))
+      : 0;
 
   const state = {
     game: null,
     handIndex: 0,
-    totalHands: takeover ? 1 : settings.hands,
+    totalHands: lan ? (params.totalHands || 1) : takeover ? 1 : settings.hands,
     totals: [0, 0, 0, 0],
     dealer: 0,
     handOrder: [],      // 下方手牌的排列顺序，由 UI 维护
@@ -61,7 +65,10 @@ export function mountGame(root, params, app) {
     halted: false,
     resultShown: false,
     savedId: null,
-    disposed: false
+    disposed: false,
+    serverDriven: lan,   // 联机：牌局由服务器推进
+    busy: false,        // 联机：动作已提交、服务器还没回话
+    offUpdate: null
   };
 
   const host = h('div', { class: 'table-host' });
@@ -73,8 +80,12 @@ export function mountGame(root, params, app) {
 
   const menuBtn = h('button', { class: 'btn btn--sm', type: 'button', text: '菜单' });
   const menuPanel = h('div', { class: 'menu__panel' },
-    h('button', { class: 'menu__item', type: 'button', text: '返回主菜单', onclick: askLeave }),
-    takeover ? null : h('button', { class: 'menu__item', type: 'button', text: '重新开始本场', onclick: askRestart }));
+    lan
+      ? h('button', { class: 'menu__item', type: 'button', text: '回到大厅', onclick: backToLobby })
+      : h('button', { class: 'menu__item', type: 'button', text: '返回主菜单', onclick: askLeave }),
+    lan
+      ? h('button', { class: 'menu__item', type: 'button', text: '离开房间', onclick: askLeave })
+      : (takeover ? null : h('button', { class: 'menu__item', type: 'button', text: '重新开始本场', onclick: askRestart })));
   menuPanel.hidden = true;
   menuBtn.addEventListener('click', () => { menuPanel.hidden = !menuPanel.hidden; menuBtn.blur(); });
 
@@ -85,15 +96,16 @@ export function mountGame(root, params, app) {
   };
   const onKey = (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (state.dialog || state.selectedId == null) return;
+    if (state.dialog || state.selectedId == null || state.busy) return;
     event.preventDefault();
-    if (actorSeat() === humanSeat && state.game.phase === PHASES.TURN) discard(state.selectedId);
+    if (myTurn() && state.game.phase === PHASES.TURN) discard(state.selectedId);
   };
 
   root.append(h('div', { class: 'page page--game' },
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar__title', text: '国标麻将' }),
       info,
+      params.topbar || null,
       h('div', { class: 'topbar__spacer' }),
       h('label', { class: 'switch' }, sortInput, h('span', { text: '自动理牌' })),
       h('div', { class: 'menu' }, menuBtn, menuPanel)),
@@ -116,6 +128,15 @@ export function mountGame(root, params, app) {
       return pending.length ? pending[0] : -1;
     }
     return -1;
+  }
+
+  // 是否轮到本人操作。单机沿用 actorSeat 的判定（行为不变）；联机时只要自己在待响应名单里就算轮到
+  function myTurn() {
+    if (!state.serverDriven) return actorSeat() === humanSeat;
+    const game = state.game;
+    if (game.phase === PHASES.TURN) return game.turnSeat === humanSeat;
+    if (game.phase === PHASES.CLAIM) return game.getPendingSeats().includes(humanSeat);
+    return false;
   }
 
   // 手牌顺序由 UI 维护：自动理牌开时新牌按牌种插入，关时留在最右，其余牌保持原顺序
@@ -159,6 +180,11 @@ export function mountGame(root, params, app) {
     if (view.phase === PHASES.ENDED) return '本局结束';
     const seat = actorSeat();
     if (seat < 0) return '';
+    if (state.serverDriven) {
+      return view.phase === PHASES.CLAIM
+        ? `等待其他玩家响应 · ${view.seats[seat].name}`
+        : `等待其他玩家行动 · ${view.seats[seat].name}`;
+    }
     return view.phase === PHASES.CLAIM ? `等待 ${view.seats[seat].name} 响应` : `等待 ${view.seats[seat].name} 行动`;
   }
 
@@ -226,8 +252,13 @@ export function mountGame(root, params, app) {
 
   function render() {
     const view = state.game.getView(humanSeat);
+    if (!view) {
+      // 联机：服务器的第一帧还没到
+      host.replaceChildren(h('div', { class: 'lan-waiting', text: '正在等待服务器同步牌局…' }));
+      return;
+    }
     syncHand(view);
-    const mine = actorSeat() === humanSeat && view.phase !== PHASES.ENDED;
+    const mine = myTurn() && view.phase !== PHASES.ENDED;
     const legal = mine ? state.game.getLegalActions(humanSeat) : [];
     renderTable(host, view, {
       humanSeat,
@@ -246,9 +277,46 @@ export function mountGame(root, params, app) {
       : `第 ${state.handIndex + 1}/${state.totalHands} 局　·　累计　${view.seats.map((seat, i) => `${seat.name} ${signed(state.totals[i])}`).join('　')}`;
   }
 
+  // 联机：服务器推来新状态或房间信息变化
+  function onServerUpdate() {
+    if (state.disposed) return;
+    const view = state.game.getView(humanSeat);
+    const room = state.game.getRoom ? state.game.getRoom() : null;
+    if (room) {
+      if (Array.isArray(room.totals)) state.totals = room.totals.slice();
+      if (Number.isInteger(room.hands)) state.totalHands = room.hands;
+    }
+    // 新的一局：庄家轮转后 handIndex 变化，或上一局的结算已经看过而牌局又开始了
+    const newHand = !!(room && Number.isInteger(room.handIndex) && room.handIndex !== state.handIndex) ||
+      !!(view && view.phase !== PHASES.ENDED && state.resultShown);
+    if (newHand) {
+      if (room && Number.isInteger(room.handIndex)) state.handIndex = room.handIndex;
+      resetHandUi();
+    }
+    if (view && view.phase === PHASES.ENDED && !state.resultShown) { finishHand(); return; }
+    render();
+  }
+
+  // 新的一局：清掉上一局的选中、提示与结算弹窗
+  function resetHandUi() {
+    state.resultShown = false;
+    state.savedId = null;
+    state.handOrder = [];
+    state.selectedId = null;
+    state.drawnId = null;
+    state.chiOptions = null;
+    clearHint();
+    if (state.dialog) {
+      state.dialog.close();
+      state.dialog = null;
+    }
+  }
+
   // 推进牌局：轮到电脑就延迟后由人机决定，轮到玩家就等界面操作
   function advance() {
     if (state.disposed || state.halted) return;
+    // 联机：牌局由服务器推进，这里不排人机定时器，也不本地结算
+    if (state.serverDriven) { render(); return; }
     const game = state.game;
     if (game.phase === PHASES.ENDED) { finishHand(); return; }
     const seat = actorSeat();
@@ -277,6 +345,7 @@ export function mountGame(root, params, app) {
   }
 
   function apply(seat, action) {
+    if (state.serverDriven) { submit(seat, action); return; }
     let events;
     try {
       events = state.game.act(seat, action);
@@ -284,15 +353,38 @@ export function mountGame(root, params, app) {
       showError(error);
       return;
     }
+    afterAction(events);
+    render();
+    advance();
+  }
+
+  // 一次动作之后的界面收尾：清选中、清提示，记下自己刚摸的牌
+  function afterAction(events) {
     state.selectedId = null;
     state.drawnId = null;
     state.chiOptions = null;
     clearHint();
-    for (const event of events) {
+    for (const event of events || []) {
       if (event.type === EVENTS.DRAW && event.seat === humanSeat) state.drawnId = event.tileId;
     }
+  }
+
+  // 联机：动作交给服务器，等它返回（或推送新状态）后再重绘；提交期间不重复提交
+  async function submit(seat, action) {
+    if (state.busy) return;
+    state.busy = true;
+    let events;
+    try {
+      events = await state.game.act(seat, action);
+    } catch (error) {
+      state.busy = false;
+      if (params.onError) params.onError(error);
+      else showError(error);
+      return;
+    }
+    state.busy = false;
+    afterAction(events);
     render();
-    advance();
   }
 
   function discard(id) {
@@ -305,7 +397,7 @@ export function mountGame(root, params, app) {
   }
 
   function onTileClick(id) {
-    if (actorSeat() !== humanSeat || state.game.phase !== PHASES.TURN) return;
+    if (!myTurn() || state.busy || state.game.phase !== PHASES.TURN) return;
     if (state.selectedId === id) { discard(id); return; }
     state.selectedId = id;
     render();
@@ -323,6 +415,12 @@ export function mountGame(root, params, app) {
     const action = advice.action;
     state.hintAction = action;
     state.hintText = advice.reason ? `提示：${advice.reason}` : '提示：见高亮';
+    // 联机时服务器可能还没下发合法动作（actions 为空），人机给不出动作：只显示文字，不高亮
+    if (!action) {
+      state.hintIds = [];
+      render();
+      return;
+    }
     const inHand = (id) => state.handOrder.includes(id);
     if (action.type === ACTIONS.DISCARD) {
       const exact = inHand(action.tileId) ? action.tileId : state.handOrder.find((id) => kindOfId(id) === kindOfId(action.tileId));
@@ -352,15 +450,17 @@ export function mountGame(root, params, app) {
 
   function finishHand() {
     if (state.resultShown) return;
-    state.resultShown = true;
     const view = state.game.getView(humanSeat);
+    if (!view) return;
+    state.resultShown = true;
     const result = view.result;
-    if (result && !takeover) for (let i = 0; i < SEAT_COUNT; i++) state.totals[i] += result.scores[i];
+    // 联机的累计总分由服务器给出，不在本地累加
+    if (result && !takeover && !state.serverDriven) for (let i = 0; i < SEAT_COUNT; i++) state.totals[i] += result.scores[i];
     const log = state.game.getLog();
     // 接管的对局：原记录被延续后的新记录取代
     if (takeover && params.originId) app.store.remove(params.originId);
     try {
-      state.savedId = app.store.save(log);
+      state.savedId = log ? app.store.save(log) : null;
     } catch {
       state.savedId = null;
     }
@@ -406,7 +506,38 @@ export function mountGame(root, params, app) {
     return body;
   }
 
+  // 联机结算：下一局由房主开，其余玩家等房主；复盘记录用服务器下发的 log
+  function showLanResult(view, log) {
+    const room = state.game.getRoom ? state.game.getRoom() : null;
+    const you = state.game.getYou ? state.game.getYou() : null;
+    const isHost = !!(room && you && room.hostId === you.playerId);
+    const more = !!(room && room.handIndex + 1 < room.hands);
+    const actions = [];
+    if (isHost && more) {
+      actions.push({
+        label: `下一局（第 ${room.handIndex + 2}/${room.hands} 局）`,
+        kind: 'primary',
+        // 返回 false：弹窗留着，等服务器推来新一局再由 onServerUpdate 关掉；请求失败时可以再点
+        onClick: () => { if (params.onNext) params.onNext(); return false; }
+      });
+    }
+    if (log) actions.push({ label: '复盘本局', onClick: () => app.navigate('replay-player', { log, id: state.savedId }) });
+    actions.push({ label: '回到大厅', onClick: () => { if (params.onBack) params.onBack(); } });
+    actions.push({ label: '离开房间', onClick: () => { if (params.onLeave) params.onLeave(); } });
+    const body = resultBody(view, !more);
+    if (!isHost) body.append(h('div', { class: 'note', text: more ? '等待房主开始下一局。' : '本场对局已结束。' }));
+    if (state.dialog) state.dialog.close();
+    state.dialog = openDialog(root, {
+      title: view.result && view.result.type === 'hu' ? '和牌结算' : '流局',
+      wide: true,
+      body,
+      actions,
+      onClose: () => { state.dialog = null; advance(); }
+    });
+  }
+
   function showResult(view, log) {
+    if (state.serverDriven) { showLanResult(view, log); return; }
     const more = !takeover && state.handIndex + 1 < state.totalHands;
     const actions = [];
     if (!takeover) {
@@ -441,6 +572,8 @@ export function mountGame(root, params, app) {
       dealer: state.dealer,
       roundWind: 0,
       minFan: settings.minFan,
+      // 私货番开关：设置页给出，联机与接管复盘不走这条路径（联机房间固定不启用）
+      enableBlessings: settings.enableBlessings === true,
       seats: settings.names.map((name, i) => ({ name, isHuman: i === 0 }))
     });
     render();
@@ -465,15 +598,27 @@ export function mountGame(root, params, app) {
 
   function askLeave() {
     menuPanel.hidden = true;
-    if (state.game.phase === PHASES.ENDED) { app.navigate('menu'); return; }
+    const leave = lan
+      ? () => { if (params.onLeave) params.onLeave(); }
+      : () => app.navigate('menu');
+    if (state.game.phase === PHASES.ENDED) { leave(); return; }
     pause();
     state.dialog = openDialog(root, {
-      title: '返回主菜单',
+      title: lan ? '离开房间' : '返回主菜单',
       dismissable: true,
-      body: h('div', { text: '本局尚未结束，返回主菜单后本局进度不会保留。' }),
-      actions: [{ label: '继续对局' }, { label: '返回主菜单', kind: 'primary', onClick: () => app.navigate('menu') }],
+      body: h('div', {
+        text: lan
+          ? '离开后座位由电脑接管，本局由服务器继续打完。'
+          : '本局尚未结束，返回主菜单后本局进度不会保留。'
+      }),
+      actions: [{ label: '继续对局' }, { label: lan ? '离开房间' : '返回主菜单', kind: 'primary', onClick: leave }],
       onClose: () => { state.dialog = null; advance(); }
     });
+  }
+
+  function backToLobby() {
+    menuPanel.hidden = true;
+    if (params.onBack) params.onBack();
   }
 
   function askRestart() {
@@ -488,7 +633,12 @@ export function mountGame(root, params, app) {
     });
   }
 
-  if (takeover) {
+  if (lan) {
+    // 联机：牌局由适配器持有，服务器每推一次状态就重绘一次
+    state.game = params.adapter;
+    state.offUpdate = state.game.onUpdate(onServerUpdate);
+    render();
+  } else if (takeover) {
     state.game = restoreGame(params.log, params.steps);
     render();
     advance();
@@ -500,6 +650,7 @@ export function mountGame(root, params, app) {
     destroy() {
       state.disposed = true;
       pause();
+      if (state.offUpdate) state.offUpdate();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('click', onDocClick);
       if (state.dialog) state.dialog.close();

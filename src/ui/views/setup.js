@@ -60,10 +60,18 @@ export function mountSetup(root, params, app) {
   sortInput.checked = app.prefs.autoSort;
   sortInput.addEventListener('change', () => { app.prefs.autoSort = sortInput.checked; });
 
+  // 私货番：天和 / 地和 / 人和各 8 番，不属于《98规则》，默认关闭
+  const blessingInput = h('input', { type: 'checkbox' });
+  blessingInput.checked = app.prefs.enableBlessings === true;
+  blessingInput.addEventListener('change', () => { app.prefs.enableBlessings = blessingInput.checked; });
+
   function start() {
     const names = ['你', ...inputs.map((input, i) => input.value.trim() || DEFAULT_NAMES[i + 1])];
     const aiDelayMs = Math.round(readAiSeconds(aiInput.value) * 1000);
-    app.navigate('game', { mode: 'match', settings: { names, minFan, hands, aiDelayMs } });
+    app.navigate('game', {
+      mode: 'match',
+      settings: { names, minFan, hands, aiDelayMs, enableBlessings: blessingInput.checked }
+    });
   }
 
   root.append(h('div', { class: 'setup' },
@@ -82,6 +90,10 @@ export function mountSetup(root, params, app) {
       h('div', { class: 'form-row' },
         h('div', { class: 'form-row__label', text: '自动理牌' }),
         h('label', { class: 'switch' }, sortInput, h('span', { text: '新摸的牌按牌种插入排序位置' }))),
+      h('div', { class: 'form-row' },
+        h('div', { class: 'form-row__label', text: '私货番' }),
+        h('label', { class: 'switch' }, blessingInput,
+          h('span', { text: '天和 / 地和 / 人和，各 8 番，非《98规则》内容' }))),
       h('div', { class: 'panel__foot' },
         h('button', { class: 'btn', type: 'button', text: '返回', onclick: () => app.navigate('menu') }),
         h('button', { class: 'btn btn--primary', type: 'button', text: '开始对局', onclick: start })))));

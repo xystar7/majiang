@@ -116,9 +116,23 @@
 }
 .river { display: grid; align-content: start; gap: 2px; }
 .river--h { grid-template-columns: repeat(8, 28px); grid-auto-rows: 39px; }
-.river--v { grid-template-rows: repeat(8, 39px); grid-auto-flow: column; grid-auto-columns: 28px; }
-/* 弃牌河平放，只带一点点角度好让厚度露出来 */
-.river .tile { --tilt: 8deg; }
+/* 侧河的牌躺平后占位变成 39×28：每列仍是 8 张、间距不变，牌在单元里居中，转出来的牌面正好填满一格 */
+.river--v { grid-template-rows: repeat(8, 28px); grid-auto-flow: column; grid-auto-columns: 39px; }
+.river--v .tile { justify-self: center; align-self: center; }
+/* 弃牌河的牌完全平放，不带任何倾角：牌面一旦绕横轴前倾，上半张会沉到 z=0 平面之后，
+   而 .field 在 z=0 有一层半透明底色 rgba(8, 26, 19, 0.22)，3D 排序时这层底色被画在牌面上半张之上，
+   于是上半张被盖灰、下半张仍是象牙白，分界线正好落在牌面中间。厚度侧面已隐藏，倾斜不再有作用。 */
+.river .tile { --tilt: 0deg; }
+/* 牌面朝向打出它的那一家：0 号正立，1 号（屏幕右）底边朝右，2 号底边朝上，3 号底边朝左。
+   CSS 正角度在屏幕上是顺时针，底边朝右要逆时针转 90°，朝左要顺时针转 90°。 */
+.river--right .tile { --spin: -90deg; }
+.river--top .tile { --spin: 180deg; }
+.river--left .tile { --spin: 90deg; }
+/* 弃牌河里的牌不渲染厚度侧面：牌面与侧面的接缝在深色台面上会透出底色、连同侧面那条深色边一起显成一圈暗边，看起来像阴影。 */
+.river .tile__side { display: none; }
+/* 弃牌河里的牌平放在台面上，不画落在台面的投影：四条河统一收口（权重高于 base.css 的 .tile__shadow）；
+   原先按河方向改写阴影偏移的三条覆盖规则已随阴影一起删除。 */
+.river .tile__shadow { box-shadow: none; }
 .river--top { grid-column: 2; grid-row: 1; align-self: end; justify-self: center; }
 .river--bottom { grid-column: 2; grid-row: 3; align-self: start; justify-self: center; }
 .river--left { grid-column: 1; grid-row: 1 / 4; align-self: center; justify-self: end; }
